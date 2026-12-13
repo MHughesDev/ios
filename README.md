@@ -1,23 +1,34 @@
 # Orbit Mobile
 
-A standalone, Apache-2.0 licensed browser prototype of an original mobile interface inspired by iOS 17, 18, 26.
+A local mobile workspace for everyday notes, tasks and timing, with a separate launcher for Apple’s iOS Simulator on a Mac.
 
-![Default workspace](preview.png)
+![Mobile workspace](preview.png)
 
-## Run locally
+## Start here
 
-Download the [source ZIP](https://github.com/MHughesDev/ios/archive/refs/heads/main.zip) and extract it. Open index.html in a modern browser with local storage enabled. For consistent persistence across sessions run `python -m http.server 8080 --bind 127.0.0.1` from this directory and open http://127.0.0.1:8080.
+Use Git and Python 3.10 or newer. The shared shell, build tool and Mac host adapter come from a pinned [Orbit Desktop](https://github.com/MHughesDev/mac) submodule. GitHub source ZIPs omit submodules. For browser use you can also download the orbit-mobile artifact from a successful Actions run and open index.html.
 
-Choose **New environment**. Select a style and target version. Try Notes, Timer, Settings and About. Escape closes the current app.
+```sh
+git clone --recurse-submodules https://github.com/MHughesDev/ios.git
+cd ios
+python mac/orbit/build.py
+python -m http.server 8081 --directory dist --bind 127.0.0.1
+```
 
-Each workspace pins a revision in profiles.js. Add a new ID for behavior changes and retain existing IDs for saved workspaces. The comparison field accepts a manually entered minimum OS version. Numeric checks include patches and treat missing components as zero. Passing this check only means the target is high enough.
+Open http://127.0.0.1:8081. Choose **+** for a workspace inspired by iOS 17, 18 or 26. **Versions** checks only the minimum OS number. Local data is unencrypted browser storage. Use one tab and save important notes separately.
 
-These are original interface studies. No Apple runtime, native app loader, hardware emulation, SDK, cloud service or DeviceLab code is included. No affiliation with Apple. Storage is per browser origin and shared across the demo. Use one tab at a time. Local notes are unencrypted and can be lost when clearing browser data. Do not enter sensitive data.
+## Native mode on a Mac
 
-## Tests
+Install full Xcode, finish its first launch and select it in Xcode settings. Install the desired iOS runtime in Components and add a phone or tablet in Devices and Simulators. Open **Open Simulator.command** or run `python3 simulator.py`. Choose a device to boot it and open Apple's Simulator. If Simulator is already running, select the booted device in its Window menu.
 
-Run `node --test test.js` for profile and version checks. Run `python smoke.py` with Playwright and Chromium installed for browser tests.
+- `python3 simulator.py list` discovers available devices from the active Xcode each time, including newly installed runtimes.
+- `python3 simulator.py open UDID` starts one exact device.
+- `python3 simulator.py stop UDID` shuts it down without deleting its data.
 
-## License
+Simulator runs compatible simulator builds. It does not provide general App Store or physical iPhone binary support. The browser workspace runs independently and cannot boot Xcode on Windows or Linux.
 
-Apache-2.0. See [LICENSE](LICENSE).
+## Maintaining the dependency
+
+After pulling changes run `git submodule update --init`. To adopt an upstream change, review the Mac main commit and update the submodule pointer in a dedicated PR. Keep old profile IDs. Run `node --test test.js`, `python -m unittest`, the build command above and `python smoke.py` with Playwright and Chromium installed. CI also boots an iPhone on a macOS runner. The browser artifact contains only dist. To publish after merge, enable GitHub Actions as the Pages source and dispatch **Verify and package** on main.
+
+Apache-2.0. No affiliation with Apple.
