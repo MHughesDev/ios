@@ -119,8 +119,10 @@ class Session:
                 f"Observed state: {self.state}. Check the device before retrying."
             ) from exc
 
-    def boot(self, show=True):
+    def boot(self, show=True, *, attach_only=False):
         current = self.observe()
+        if attach_only and current != "Booted":
+            raise host.HostError("Selected phone is no longer booted. Check the device before retrying.")
         if current == "Shutdown":
             # Separate boot from waiting. An attached device is never ours to clean up.
             self.command("boot", timeout=90)
