@@ -43,10 +43,15 @@ def check_missing_pin():
 
 def check_package():
     output = ROOT / "dist"
+    pinned = ROOT / "mac/orbit"
     required = {"app.js", "profiles.js", "index.html", "style.css", "LICENSE"}
-    if (ROOT / "NOTICE").is_file():
-        required.add("NOTICE")
-    allowed = required | {"client.js", "client.css"}
+    shared = {"app.js", "style.css", "tokens.css", "storage.js", "tools.js",
+              "tools.css", "windows.js", "windows.css"}
+    client = {"profiles.js", "LICENSE", "NOTICE", "client.js", "client.css"}
+    sources = {name: base / name for names, base in ((shared, pinned), (client, ROOT))
+               for name in names if (base / name).is_file()}
+    allowed = {"index.html"} | sources.keys()
+    required |= {"NOTICE", "client.js", "client.css", "tokens.css"} & sources.keys()
     files = {item.name for item in output.iterdir()}
     if not required <= files <= allowed:
         raise AssertionError(f"Unexpected package. Missing {required - files}, extra {files - allowed}")
@@ -54,9 +59,8 @@ def check_package():
         asset = output / name
         if asset.is_symlink() or not asset.is_file():
             raise AssertionError(f"Invalid asset: {name}")
-        if name in {"LICENSE", "NOTICE", "profiles.js", "client.js", "client.css"}:
-            if asset.read_bytes() != (ROOT / name).read_bytes():
-                raise AssertionError(f"Stale package input: {name}")
+        if name in sources and asset.read_bytes() != sources[name].read_bytes():
+            raise AssertionError(f"Stale package input: {name}")
 
 
 def exercise(page):
@@ -66,6 +70,11 @@ def exercise(page):
     def button(name):
         return page.get_by_role("button", name=name, exact=True)
 
+    def wait_for_storage():
+        if (ROOT / "dist/storage.js").exists():
+            page.wait_for_selector('body[data-storage="saved"]')
+
+    wait_for_storage()
     # Keyboard-only access to the first workspace dialog, including focus return.
     page.keyboard.press("Tab")
     expect(page.get_by_role("combobox", name="Workspace", exact=True)).to_be_focused()
@@ -90,7 +99,9 @@ def exercise(page):
 
     for version in (17, 18):
         page.locator("#environment").select_option(label=f"Phone {version}")
+        wait_for_storage()
         page.reload()
+        wait_for_storage()
         button("Notes").tap()
         expect(note).to_have_value(f"Saved on {version} 🌙")
         page.keyboard.press("Escape")

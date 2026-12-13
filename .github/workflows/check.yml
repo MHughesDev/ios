@@ -27,6 +27,8 @@ jobs:
       - run: python -m unittest
       - run: python tests/mobile/check.py
       - run: python smoke.py
+      - name: Test the mobile switcher when shipped
+        run: if test -f tests/switcher.py; then python tests/switcher.py; fi
       - uses: actions/upload-artifact@v6
         with:
           name: orbit-mobile
