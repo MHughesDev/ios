@@ -35,6 +35,7 @@ If the check reports a missing dependency, run `git submodule update --init` in 
 
 Install full Xcode, finish its first launch and select it in Xcode settings. Install the desired iOS runtime in Components and add a phone or tablet in Devices and Simulators. Open **Open Simulator.command** or run `python3 simulator.py`. Choose a device to boot it and open Apple's Simulator. If Simulator is already running, select the booted device in its Window menu.
 
+- `python3 mobile_status.py` asks for [one-time approval](MOBILE_CONTROL.md) before printing the selected Simulator’s power state. It leaves the device running or stopped as it found it.
 - `python3 simulator.py list` discovers available devices from the active Xcode each time, including newly installed runtimes.
 - `python3 simulator.py open UDID` starts one exact device.
 - `python3 simulator.py stop UDID` shuts it down without deleting its data.
