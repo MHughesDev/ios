@@ -62,14 +62,16 @@ def check():
             with stage("screen capture"), tempfile.TemporaryDirectory() as folder:
                 capture(device, Path(folder) / "frame.png")
             with stage("reattachment"):
-                # Retain the original lock and cleanup owner. A fresh observer
-                # may reattach to this exact phone but must never restart it.
+                # The client sees a phone already running before it starts.
+                # Keep the runner lock and ownership in the outer harness.
                 attached = Session(dict(device))
-                if attached.observe() != "Booted":
-                    raise RuntimeError("Lost phone")
+                attached.boot(show=False, attach_only=True)
+                if attached.owned:
+                    raise RuntimeError("Client took ownership")
                 attached.shutdown()
-                if attached.owned or live.observe() != "Booted":
+                if not live.owned or live.observe() != "Booted":
                     raise RuntimeError("Lost ownership")
+                print("Client cleanup left harness phone booted", flush=True)
                 with tempfile.TemporaryDirectory() as folder:
                     capture(attached.device, Path(folder) / "reattached.png")
         finally:
@@ -83,7 +85,7 @@ def check():
         print(f"Existing devices still running: {len(existing)}")
     else:
         print("Existing devices: none available to verify")
-    print("Boot, capture, observer reattachment and shutdown passed")
+    print("Boot, capture, client reattachment and shutdown passed")
 
 
 if __name__ == "__main__":
