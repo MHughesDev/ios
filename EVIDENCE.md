@@ -24,6 +24,6 @@ This record links the checked changes for the [roadmap](ROADMAP.md). A green bro
 ## Session control and application research
 
 - [#9 Session control](https://github.com/MHughesDev/ios/issues/9) uses [observe-only adapters](https://github.com/MHughesDev/ios/pull/31) with the [Mac broker](https://github.com/MHughesDev/mac/pull/22). The [one-time status command](MOBILE_CONTROL.md) passed concurrent revocation and terminal approval tests with synthetic inventory. The live picker still needs manual confirmation on a Mac. No input or persistent agent connection is available.
-- [#10 Application matrix](https://github.com/MHughesDev/ios/issues/10) tracks the [owned probe](https://github.com/MHughesDev/ios/pull/22). See the [native workflow](https://github.com/MHughesDev/ios/actions/runs/49178160873) for per-runtime results. A passing launcher test provides no evidence about installation or app interaction.
+- [#10 Application matrix](https://github.com/MHughesDev/ios/issues/10) tracks the [owned probe](https://github.com/MHughesDev/ios/pull/22). See the [native workflow](https://github.com/MHughesDev/ios/actions/runs/49179391137/job/151288393260) for per-runtime results. A passing launcher test provides no evidence about installation or app interaction.
 
 Before claiming everyday readiness, record real-device interaction, offline reload, recovery of a draft after interrupted writes, and the [performance measurements](TESTING.md). Publish only redacted results. Keep personal inventory, paths, frames and raw device logs local.
