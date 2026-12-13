@@ -86,3 +86,15 @@ class MobileControlTests(TestCase):
         fresh = self.sessions.simulator(self.target, lambda: (10, self.rows))
         self.assertNotEqual(fresh, self.phone)
         self.assertEqual(self.request(self.a, fresh)["error"], "denied")
+
+    def test_registration_does_not_confer_access_or_allow_input_grants(self):
+        sid = self.sessions.simulator(self.other, lambda: (10, self.rows))
+        self.assertEqual(self.request(self.a, sid)["error"], "denied")
+        with self.assertRaises(ValueError):
+            self.broker.grant(self.a, sid, scope={"input"}, ttl=10)
+        self.assertEqual(self.request(self.a, sid)["error"], "denied")
+        self.broker.grant(self.a, sid, scope={"observe"}, ttl=1)
+        self.assertEqual(self.request(self.a, sid)["result"]["state"], "Shutdown")
+        self.now += 1
+        self.assertEqual(self.request(self.a, sid)["error"], "denied")
+        self.assertIn("result", self.request(self.a, self.phone))
