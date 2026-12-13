@@ -1,0 +1,49 @@
+# Orbit Mobile · accepted architecture decisions
+
+Effective 13 December 2026. These decisions govern future implementation. [Vision](VISION.md) identifies what runs today. [Roadmap](ROADMAP.md) defines proof for later releases. New decisions must identify any superseded entry, evidence, compatibility impact and rollback. The upstream [Mac decisions](https://github.com/MHughesDev/mac/blob/main/DECISIONS.md) govern shared internals. Check the reviewed commit in the submodule before adopting upstream changes.
+
+## IOS-01 · Separate the workspace and actual Simulator
+
+Provide a useful browser experience on ordinary hardware. Keep the native launcher as a second entry point on a real Mac with Xcode. Never imply that installing the Mac submodule installs macOS, Xcode or a phone runtime. A browser session does not silently become a native session. Use distinct labels for workspace, simulator and future compatibility research.
+
+Keep the browser usable when native tools are missing. No machine changes, provider signup, rental or automatic download. The Mac dependency is source for shared tools. It is never a substitute for Apple's host requirements.
+
+## IOS-02 · Dependency and code ownership
+
+Track one immutable Mac commit. Mobile owns the profile catalog, presentation overlay, gestures, device picker, accessible onboarding and simulator lifecycle. Shared rendering, persistence and host interfaces change upstream first. No vendored forks or edits under mac/. Review the full commit range, merge the upstream PR, then merge an isolated pin PR with a recursive fresh-clone test. Invalid pins block packaging with a specific repair instruction. Never update by following a moving branch at build time.
+
+Use the shared Node catalog validator on checked-in mobile profiles. Keep at least the 17, 18 and 26 revision-one IDs. Do not accept external JavaScript catalogs. Test each candidate pin against existing mobile data before adoption. Publish a ready-to-open static artifact so ordinary users need no submodule knowledge.
+
+## IOS-03 · Independent style, runtime and application dimensions
+
+Represent user preference as a pinned profile ID and independent advisory target version. Represent a real device by active developer directory, full runtime identifier and UDID. Record application build, deployment minimum, architecture and target platform separately. Never derive the runtime from an icon style or mark an app supported from the version comparison.
+
+Default new workspaces to the latest reviewed visual profile. Never silently upgrade an existing profile. Permit a contemporary style alongside older comparison targets once the advanced settings change lands. Catalog changes must pass persistence, numeric ordering and rollback tests. Refresh the real inventory on every picker open, after Xcode changes and immediately before mutation. List newly discovered versions without waiting for a UI redesign. Keep unknown compatibility unverified.
+
+## IOS-04 · Touch navigation and accessibility
+
+Model home, recent tools, active tool and modal stack separately from document state. Use one foreground view on phones. Use two panes on tablets only when each pane retains accessible controls at the user's text size. Preserve keyboard focus, selection and scroll per tool. Home suspends the view. Back dismisses the topmost layer first. Rotation reflows without resetting a draft.
+
+Prefer semantic DOM and CSS. Keep covered views inert. Provide tap targets and keyboard equivalents for every gesture. Respect safe areas, keyboard insets, reduced motion and reduced transparency. Use original assets. Avoid an embedded desktop shrunk into a phone frame.
+
+## IOS-05 · Storage and recovery
+
+Adopt the Mac v2 IndexedDB contract when available, with the mobile family namespace. Until then keep the v1 storage key and single-tab support. Do not fork the migration. Strictly separate browser notes and preferences from simulator contents. Never mirror device data into browser storage. A workspace export excludes native identifiers, app binaries, credentials and personal simulator data.
+
+Restore into a new ID and keep the source untouched on validation failure. Offer an export before downgrade. An installed browser app remains local-first and works offline for built-ins once the versioned static cache is implemented. Explicitly show when storage is limited. No automatic account sync.
+
+## IOS-06 · Native session lifecycle
+
+Use the active Xcode installation selected by the host. Use the Mac Python adapter and typed operations over simctl. Pass argument arrays with deadlines and report stage-specific failures. Do not rely on the first booted device or display name. Only iOS runtime entries and available phone/tablet devices may be selected. If the identity changes, cancel the pending operation and ask for a new selection.
+
+Serialize lifecycle commands per UDID. Track request ID, observed state, ownership and timeout. Query before boot and after timeout. On timeout report the observed state without repeated boots. An attached device remains running after disconnect. Stop only a named target on explicit request or a known test-owned device in cleanup. Never erase a device during recovery. Device creation, runtime download and app install require separate user choices.
+
+## IOS-07 · Automation and privacy
+
+There is no privileged web-to-Xcode bridge. Future automation uses the Mac local pipe contract with explicit capability negotiation, consent, expiry and per-device grants. Expose fewer actions when the adapter cannot guarantee human takeover. Do not advertise interactive automation until pause cancels queued input and focus cannot cross sessions. Screenshots and personal app content stay local. Omit device names, UDIDs and user paths from public reports. No global input injection or arbitrary host commands.
+
+## IOS-08 · Evidence before compatibility claims
+
+First prove an owned fixture in Xcode Simulator. Record the build target, runtime, device class, Xcode version and observed workflow. Compare the oldest and newest compatible available runtimes. If only one is available, mark the gap explicitly. Real-device, simulator and portable execution are different test categories. Never infer App Store compatibility.
+
+A portable mobile runtime may share a reviewed Mac interpreter and graphics interfaces after the Mac research gate. Keep mobile application APIs separate. No external application imports until provenance, permissions, containment and resource limits are independently reviewed. Defer standalone OS work until the browser and native paths have demonstrated user value.
