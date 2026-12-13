@@ -6,15 +6,15 @@ A local mobile workspace for everyday notes, tasks and timing, with a separate l
 
 ## Engineering handoff
 
-**[Start your session here](START_HERE.md)** for the lead assignment, merge order and six ready-to-use prompts.
+**[Start your session here](START_HERE.md)** for open issues, merge order and the original six workstreams.
 
 Start with [agent instructions](AGENTS.md) and the [six workstreams](TASKS.md). The [roadmap](ROADMAP.md) links the milestones and acceptance criteria.
 
-[Product vision](VISION.md) · [Architecture](ARCHITECTURE.md) · [Decisions](DECISIONS.md) · [Design](DESIGN.md) · [Integration](INTEGRATION.md) · [Compatibility](COMPATIBILITY.md) · [Testing](TESTING.md)
+[Verification record](EVIDENCE.md) · [Product vision](VISION.md) · [Architecture](ARCHITECTURE.md) · [Decisions](DECISIONS.md) · [Design](DESIGN.md) · [Integration](INTEGRATION.md) · [Compatibility](COMPATIBILITY.md) · [Testing](TESTING.md)
 
 ## Start here
 
-Use Git and Python 3.10 or newer. The shared shell, build tool and Mac host adapter come from a pinned [Orbit Desktop](https://github.com/MHughesDev/mac) submodule. GitHub source ZIPs omit submodules. For browser use you can also download the orbit-mobile artifact from a successful Actions run and open index.html.
+Use Git and Python 3.10 or newer. The shared shell, build tool and Mac host adapter come from a pinned [Orbit Desktop](https://github.com/MHughesDev/mac) submodule. GitHub source ZIPs omit submodules. For browser use you can also download the orbit-mobile artifact from a successful Actions run. Extract the artifact, open a terminal in the folder containing index.html and run `python -m http.server 8081 --bind 127.0.0.1`. Use the same address and port each time to reach your saved workspaces.
 
 ```sh
 git clone --recurse-submodules https://github.com/MHughesDev/ios.git
@@ -28,6 +28,8 @@ Open http://127.0.0.1:8081. Choose **+** for a workspace inspired by iOS 17, 18 
 ## Check native readiness
 
 Run `python3 readiness.py` from a checkout to check the Mac dependency, host, selected Xcode version and build, available iOS runtimes and devices. Exit 0 indicates an available device, without asserting that it can boot. Exit 1 gives a next step and a browser alternative. The check does not boot a device, download tools or change settings. Paths, names, device IDs and raw tool errors stay out of the report.
+
+If the check reports a missing dependency, run `git submodule update --init` in the cloned repository. For an unsupported host, use the local browser workspace. On a Mac, follow the reported step and rerun the check. A missing runtime requires an installed iOS component. A runtime with no devices requires creating a phone or tablet. For a failed probe, confirm the Xcode selection and first-launch setup before retrying. Keep the output of `simulator.py list` private.
 
 ## Native mode on a Mac
 

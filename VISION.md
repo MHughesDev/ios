@@ -4,7 +4,11 @@ Give someone on a PC, tablet or phone a consistent touch workspace for daily lif
 
 ## What someone can do today
 
-As of [c0afb19](https://github.com/MHughesDev/ios/commit/c0afb19), the local browser supports Notes, Tasks, Timer, Settings and About. Each workspace stores its own data in one browser origin. Mobile offers phone styles inspired by iOS 17, 18 and 26. A separate Python launcher lists, opens and stops existing devices in Apple’s Simulator. It requires a real Mac with Xcode and compatible installed runtimes. The browser cannot drive Simulator.
+The browser workspace runs Notes, Tasks, Timer, Settings and About. Home, Back and Recents support touch and keyboard navigation. Styles inspired by iOS 17, 18 and 26 have stable IDs. The Versions form can check a numeric requirement without changing the style. Data stays in the current browser origin.
+
+On a Mac, a separate read-only readiness check explains missing prerequisites. The native launcher lists, opens and explicitly stops existing iPhone and iPad simulators in a selected Xcode installation. It rechecks the device identity before acting. The browser cannot drive Simulator.
+
+See the [verification record](EVIDENCE.md) for the code, checks and limits behind each claim.
 
 Everything below describes intended work. The [roadmap](ROADMAP.md) defines when a claim can become a release promise.
 
