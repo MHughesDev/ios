@@ -6,8 +6,11 @@ from pathlib import Path
 import platform
 import re
 import tempfile
+import time
 from uuid import UUID, uuid4
 
+from mac.orbit.control import Control
+from mobile_control import MobileSessions
 from simulator import host, simctl
 
 PROJECT = Path("fixture/OrbitProbe.xcodeproj")
@@ -38,11 +41,15 @@ def select(data):
     return candidates[:1] + (candidates[-1:] if len(candidates) > 1 else []), missing
 
 
+class OwnershipError(ValueError):
+    """Never act on a device whose identity has changed."""
+
+
 def verify(directory, runtime, model, name, udid):
     data = json.loads(simctl(directory, "list", "devices", "--json", timeout=90))
     matches = [d for d in data["devices"].get(runtime, []) if d["udid"] == udid]
     if len(matches) != 1 or matches[0]["name"] != name or matches[0]["deviceTypeIdentifier"] != model:
-        raise ValueError("Fixture ownership mismatch")
+        raise OwnershipError("Fixture ownership mismatch")
     return matches[0]["state"]
 
 
@@ -53,8 +60,35 @@ def ensure_booted(directory, runtime, model, name, udid):
     elif state not in ("Booting", "Booted"):
         raise ValueError("Unexpected device transition")
     simctl(directory, "bootstatus", udid, timeout=360)
-    if verify(directory, runtime, model, name, udid) != "Booted":
+    state = verify(directory, runtime, model, name, udid)
+    if state != "Booted":
         raise ValueError("Simulator did not finish booting")
+    return dict(developer=directory, runtime=runtime, type=model, id=udid, state=state)
+
+
+def check_status(device):
+    """Check only this fixture's newly created device, using its verified snapshot."""
+    snapshot = time.monotonic(), [device]
+    broker = Control()
+    sessions = MobileSessions(broker)
+    sid = sessions.simulator(device, lambda: snapshot)
+    client = broker.connect()
+
+    def expect(ident, operation, **expected):
+        reply = client.request({"v": 1, "id": ident, "session": sid, "op": operation, "payload": {}})
+        if reply != {"id": ident, **expected}:
+            raise ValueError("Incorrect status response")
+
+    try:
+        expect("before", "observe", error="denied")
+        broker.grant(client, sid, scope={"observe"}, ttl=10)
+        expect("status", "observe", result={"kind": "simulator", "state": "Booted"})
+        expect("blocked", "input", error="unsupported")
+        broker.takeover(sid)
+        expect("after", "observe", error="denied")
+    finally:
+        client.close()
+        sessions.stop(sid)
 
 
 def exercise(directory, runtime, model):
@@ -86,10 +120,17 @@ def exercise(directory, runtime, model):
             if not re.search(r"Test Case .*testSaveAndRestart.* passed", output):
                 raise ValueError("Missing passing case")
         phase = "post-test boot"
-        ensure_booted(directory, runtime, model, name, udid)
+        device = ensure_booted(directory, runtime, model, name, owned)
+        phase = "read-only status"
+        check_status(device)
+        if verify(directory, runtime, model, name, owned) != "Booted":
+            raise ValueError("Fixture no longer booted")
         phase = "uninstall"
         simctl(directory, "uninstall", udid, "org.orbitmobile.probe", timeout=90)
         result = "verified"
+    except OwnershipError:
+        owned = None
+        result = f"failed at {phase}"
     except Exception:
         result = f"failed at {phase}"
     finally:
@@ -118,7 +159,7 @@ def check():
     lines = [
         "## OrbitProbe · Simulator application evidence", "",
         f"{datetime.date.today()} · {sha} · macOS {platform.mac_ver()[0]} {platform.machine()} · {version} · SDK {sdk}",
-        "", "Install, launch, type, save, terminate, relaunch, read, uninstall and remove the disposable simulator.",
+        "", "Install, launch, type, save, terminate, relaunch, read, check status grants and takeover, uninstall and remove the disposable simulator.",
         "", "| iOS | Model | Application | Cleanup |", "| --- | --- | --- | --- |",
     ]
     passed = bool(targets)
