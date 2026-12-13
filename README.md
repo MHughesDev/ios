@@ -4,6 +4,12 @@ A local mobile workspace for everyday notes, tasks and timing, with a separate l
 
 ![Mobile workspace](preview.png)
 
+## Engineering handoff
+
+Start with [agent instructions](AGENTS.md) and the [six workstreams](TASKS.md). The [roadmap](ROADMAP.md) links the milestones and acceptance criteria.
+
+[Product vision](VISION.md) · [Architecture](ARCHITECTURE.md) · [Design](DESIGN.md) · [Integration](INTEGRATION.md) · [Compatibility](COMPATIBILITY.md) · [Testing](TESTING.md)
+
 ## Start here
 
 Use Git and Python 3.10 or newer. The shared shell, build tool and Mac host adapter come from a pinned [Orbit Desktop](https://github.com/MHughesDev/mac) submodule. GitHub source ZIPs omit submodules. For browser use you can also download the orbit-mobile artifact from a successful Actions run and open index.html.
