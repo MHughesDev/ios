@@ -1,6 +1,12 @@
-# Observe-only mobile integration fixture
+# One-time local Simulator status
 
-This contract fixture has no live browser connection, Simulator connection, agent transport or permission UI. It verifies the mobile adapter against the pinned Mac broker with in-memory test data. Run `python -m unittest test_mobile_control`.
+On a Mac with full Xcode and an available phone or tablet, run `python3 mobile_status.py` in an interactive terminal. Choose the device in the local picker. Type `YES` at the prompt to authorize one power-state result. Cancel the picker or press Ctrl+C before delivery to share nothing. The only successful standard output is the state, such as `Booted` or `Shutdown`.
+
+The command checks the selected identity before granting observation, reads the inventory again outside the broker lock and revalidates before printing. The grant lasts at most ten seconds. Each inventory read must finish within two seconds. A slow first launch can exceed this limit. Check readiness and start again. The command closes its connection on success, failure or cancellation. It cannot recall a result already printed.
+
+This uses a local in-process broker. It never boots or stops a device, captures a screen, starts a listener, authorizes another program or grants ongoing access. Browser observation is still an in-memory fixture. Run `python -m unittest test_mobile_control test_mobile_status` to check the broker and CLI with synthetic inventory, including concurrent revocation. A real picker interaction still requires a Mac.
+
+## Adapter contract
 
 | Target | Identity checked at each observation | Data returned |
 | --- | --- | --- |
