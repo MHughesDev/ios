@@ -8,7 +8,7 @@
 | Comparison target | Manually supplied numeric version | Compare major, minor and patch, treating missing components as zero |
 | Execution | Active Xcode, installed runtime, device type, UDID and application build | Only measured combinations can be advertised |
 
-A target like 18.10 is greater than 18.9. A target of 17.5 does not meet 17.5.1. Reject invalid input. A passing minimum does not establish executable, graphics, service or hardware compatibility. The current form limits targets to the selected style major. Move independent comparison into advanced settings and keep it separate from runtime choice. Never change installed software or rewrite the chosen profile when the user edits a comparison.
+A target like 18.10 is greater than 18.9. A target of 17.5 does not meet 17.5.1. Reject invalid input. A passing minimum does not establish executable, graphics, service or hardware compatibility. Workspace creation keeps the initial target within the selected style major. Versions allows temporary comparisons across majors independently of runtime choice. Never change installed software or rewrite the chosen profile when the user edits a comparison.
 
 ## Mobile catalog contract
 
@@ -38,3 +38,9 @@ Publish one row per app build and workflow in release notes. Include date, sourc
 - **Untested** covers every other combination, including missing hardware.
 
 Research uses owned or explicitly licensed fixtures and published interfaces. Keep a provenance record for each dependency. Never bundle proprietary frameworks, system images, account material or protected application binaries. Stop for licensing review before redistributing new third-party material. No claims of universal compatibility.
+
+## Browser navigation
+
+Use Home or Back to return to the launcher. Back is disabled on the launcher. Recents lists the current workspace's tools in most-recent-first order. Choose one to reopen it, or use Close or Escape to return focus to Recents. On a touchscreen, swipe up from the navigation bar for Home or left for Recents. Every navigation action is a button accessible by touch, mouse or keyboard.
+
+The shared shell saves note text. The mobile client retains Notes selection and scroll position, recent tools and unsubmitted Tasks input across tool changes in the same tab. Reloading may clear that temporary state. These controls operate browser tools only. Run `python tests/switcher.py` after building to check the phone and wider layout in Chromium.
