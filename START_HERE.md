@@ -1,8 +1,8 @@
 # Orbit Mobile handoff
 
-Start with [AGENTS.md](AGENTS.md), [decisions](DECISIONS.md) and [the working queue](TASKS.md). Give each available contributor one prompt below. Check issue ownership first. Use one branch and worktree per issue. Leave the Mac submodule read-only.
+Start with [AGENTS.md](AGENTS.md), [decisions](DECISIONS.md) and [the working queue](TASKS.md). Check the [verification record](EVIDENCE.md) and [open issues](https://github.com/MHughesDev/ios/issues?q=is%3Aissue%20is%3Aopen) before assigning new work. The six original M1 prompts below are preserved for regression checks. Confirm ownership in the issue and use one branch and worktree per issue. Leave the Mac submodule read-only.
 
-**Lead merge order** — #2, #5, #6, then a pin-only PR after [Mac #2](https://github.com/MHughesDev/mac/issues/2) ships mount, open, home and switch hooks. Verify the pin from a fresh recursive clone. Land #4, #3 and #7 in order. The later M2 contract update needs a separate pin.
+**Original M1 merge order** — #2, #5, #6, then a pin-only PR after [Mac #2](https://github.com/MHughesDev/mac/issues/2) ships mount, open, home and switch hooks. Verify the pin from a fresh recursive clone. Land #4, #3 and #7 in order. The later M2 contract update needs a separate pin.
 
 Each PR must link its issue and include [test evidence](TESTING.md), limitations and rollback. Merge after review and green checks, verify main and report the merge SHA. Leave blocked work open. Keep device identifiers, personal data and local paths out of public reports.
 

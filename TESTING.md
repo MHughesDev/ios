@@ -12,6 +12,7 @@ node --test test.js
 python -m unittest
 python tests/mobile/check.py
 python smoke.py
+python tests/switcher.py
 ```
 
 For a fast checkout check before installing Playwright, run `python tests/mobile/check.py --pin-only`. The full command checks the exact Mac gitlink and a missing-pin fixture, builds the browser package with its license, rejects unexpected entries and checks keyboard access, touch activation and isolated notes after reload at 390×844. Run it on a fresh recursive clone. If package files are stale, inspect them and retry from a clean checkout.

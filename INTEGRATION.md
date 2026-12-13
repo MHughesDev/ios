@@ -2,7 +2,7 @@
 
 ## Supported today
 
-The public dependency direction is [ios](https://github.com/MHughesDev/ios) → [mac](https://github.com/MHughesDev/mac). Mobile pins a reviewed Mac commit in the `mac` gitlink. Mac never requires an iOS checkout to build. Both clients run their build from their own repository root. Static output currently includes only index.html, style.css, app.js and profiles.js.
+The public dependency direction is [ios](https://github.com/MHughesDev/ios) → [mac](https://github.com/MHughesDev/mac). Mobile pins a reviewed Mac commit in the `mac` gitlink. Mac never requires an iOS checkout to build. Both clients run their build from their own repository root. The browser package contains the generated HTML, reviewed shared and client assets, license and notices. The [package check](tests/mobile/check.py) compares the build to its source files and rejects unexpected entries. Python adapters and Xcode files stay outside the distributed site.
 
 The client supplies a nonempty profiles array for one family and version comparison helpers. Each profile includes a stable id, family, integer major version, name and features text. Current clients initialize new users from the last listed profile. Keep historical IDs and explicitly test ordering. Mac provides `orbit.host.developer_dir()`, `run(*argv, timeout=30)` and `HostError`. Host tools run locally and never ship inside the static site.
 
@@ -13,7 +13,7 @@ The client supplies a nonempty profiles array for one family and version compari
 3. In the mobile repo use `git -C mac fetch origin main`, check out the reviewed SHA detached inside mac, then stage only the gitlink for a pin PR. Verify from a fresh recursive checkout. Never track a moving branch or commit local changes inside the submodule.
 4. Merge dependent mobile features only after their required pin lands. To roll back, revert dependent changes before reverting the pin. Test profile recovery at each boundary.
 
-## Proposed contract v1 for the next shared release
+## Shared browser overlay v1
 
 Mac’s builder accepts optional client.js and client.css from the client root. Load shared styles first, client styles second, then the profile catalog, shell and client script. Expose a versioned `Orbit.mountClient` registration point with read-only workspace snapshots, change subscription with cleanup and explicit commands for opening tools, returning home and switching workspaces. Route writes through the store. Keep these trusted, reviewed modules in the build. Do not execute downloaded extensions. Missing optional modules use the baseline UI. Reject unsupported contract majors before loading client state.
 
