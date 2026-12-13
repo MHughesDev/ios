@@ -56,6 +56,8 @@ with sync_playwright() as pw:
         click("Night wallpaper")
         click("Close")
     page.select_option("#environment", "0")
+    if os.path.isfile("dist/storage.js"):
+        page.wait_for_selector('body[data-storage="saved"]')
     page.reload()
     click("Notes")
     assert page.input_value("textarea") == "original"
