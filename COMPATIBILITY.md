@@ -10,6 +10,18 @@
 
 A target like 18.10 is greater than 18.9. A target of 17.5 does not meet 17.5.1. Reject invalid input. A passing minimum does not establish executable, graphics, service or hardware compatibility. The current form limits targets to the selected style major. Move independent comparison into advanced settings and keep it separate from runtime choice. Never change installed software or rewrite the chosen profile when the user edits a comparison.
 
+## Mobile catalog contract
+
+Each checked-in style has a stable ID of the form `mobile-<version>-r<visualRevision>`. The family is `mobile`. The major version describes visual inspiration only. The catalog, style objects and their `uiFeatures` arrays are frozen. Append a new revision to change an existing style and explicitly review which entry is last, since new workspaces default to that entry.
+
+| Saved style | UI flags |
+| --- | --- |
+| `mobile-17-r1` | `color-icons` |
+| `mobile-18-r1` | `color-icons`, `dark-icons` |
+| `mobile-26-r1` | `color-icons`, `translucent-controls`, `clear-icons` |
+
+The current shared renderer selects controls by style generation. The flags describe the options available to mobile overlays. They convey no execution capabilities. The existing `compare(target, minimum)` helper accepts numeric strings across majors, including future versions. It reports only `meets`, `below` or `invalid`, without changing a workspace or asking Xcode for a device.
+
 ## Maintaining one UI across generations
 
 At each release and when a new platform version is announced, check public documentation and inventory supported hosts. Open a tracking issue for new features and deprecated behavior. Do not infer the latest OS from a marketing label. Keep existing workspace IDs pinned. Give new workspaces the latest tested default. Offer upgrades on a copy with a rollback path. A new style requires a new revision, visual and accessibility tests and explicit compatibility notes. A beta stays opt-in. Unknown versions remain unverified.

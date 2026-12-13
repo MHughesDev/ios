@@ -36,13 +36,23 @@ with sync_playwright() as pw:
         page.fill("#target", profile.split("-")[1] + ".1")
         click("Create")
         click("Versions")
-        page.fill("#min", "26.2")
+        page.fill("#min", "17")
+        assert "unverified" in page.inner_text("#check")
+        page.fill("#min", "99.10")
         assert "Below" in page.inner_text("#check")
         click("Done")
         click("Notes")
         assert not page.input_value("textarea")
         click("Close")
         click("Settings")
+        expected = {"mobile-17-r1": None, "mobile-18-r1": "Dark icons",
+                    "mobile-26-r1": "Clear icons"}[profile]
+        if expected:
+            click(expected)
+            click("Color icons")
+        else:
+            assert not page.get_by_role("button", name="Dark icons").count()
+            assert not page.get_by_role("button", name="Clear icons").count()
         click("Night wallpaper")
         click("Close")
     page.select_option("#environment", "0")
