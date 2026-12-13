@@ -18,3 +18,11 @@ Use system fonts, 16px body text, 13px supporting labels and 24–32px titles. U
 Provide tappable Home, Back and Recents alternatives to gestures. Test touch, mouse, keyboard and screen readers. Never require a hover interaction. A text field must scroll above the keyboard without losing selection. Dialogs trap focus until dismissed and return it to the invoking control. In automation mode keep Pause and Take over reachable even when a tool is fullscreen.
 
 Include before and after captures using original sample data. Compare the default, a long workspace name, an empty tool and a failed save against [TESTING.md](TESTING.md).
+
+## Current browser layout
+
+The mobile overlay in `client.css` uses shared tokens where available and fallback values with the first overlay pin. A tool occupies the foreground on phones, removing the covered grid from keyboard navigation. At 54rem wide and 35rem high the launcher and tool appear side by side. The launcher remains available when switching tools.
+
+The overlay uses dynamic viewport height and browser-provided safe area and keyboard insets. A short viewport collapses the status bar. Some keyboards overlay the page without reporting an inset or resizing the layout viewport. Test those devices separately before claiming keyboard support.
+
+Run `python -m unittest test_layout` for Chromium touch checks. Set `ORBIT_CAPTURES` to a scratch directory for screenshots. The rotation check preserves note selection at larger root text size and simulates a keyboard by resizing the viewport. Verify actual keyboards, gesture areas, forced colors and screen readers on hardware.

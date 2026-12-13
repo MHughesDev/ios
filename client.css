@@ -1,0 +1,351 @@
+/* A client layout for the shared shell. Fallback colors support the M1 pin. */
+:root {
+	--top-safe: env(safe-area-inset-top, 0px);
+	--bottom-safe: max(
+		env(safe-area-inset-bottom, 0px),
+		env(keyboard-inset-height, 0px)
+	);
+	--rail: 56px;
+	--status: 32px;
+	--paper: var(--surface, #fffefa);
+	--text: var(--ink, #171833);
+	--nav: var(--navigation, #171c42);
+	--nav-text: var(--navigation-ink, white);
+}
+body {
+	min-height: 0;
+	height: 100vh;
+	height: 100dvh;
+	padding: var(--top-safe) env(safe-area-inset-right, 0px) var(--bottom-safe)
+		env(safe-area-inset-left, 0px);
+	display: flex;
+	flex-direction: column;
+	background: var(--nav);
+	font-size: 1rem;
+}
+header {
+	min-height: 52px;
+	height: auto;
+	gap: 6px;
+	padding: 4px clamp(8px, 2vw, 24px);
+	background: var(--paper);
+	color: var(--text);
+}
+header strong {
+	font-size: 1.125rem;
+	gap: 8px;
+}
+header select,
+header button,
+#add {
+	min-height: 44px;
+	min-width: 44px;
+	padding: 6px 10px;
+	background: var(--surface-soft, #f2f2f7);
+	color: var(--text);
+	font-size: 0.875rem;
+}
+#environment {
+	min-width: 0;
+	text-overflow: ellipsis;
+}
+#add {
+	font-size: 1.25rem;
+	line-height: 1;
+}
+#info {
+	background: none;
+}
+main {
+	padding: 0;
+	flex: 1;
+	min-height: 208px;
+}
+main > section {
+	height: 100%;
+	grid-template-rows: minmax(0, 1fr);
+}
+#device.mobile {
+	width: 100%;
+	height: 100%;
+	border-radius: 0;
+	border: 0;
+	box-shadow: none;
+}
+.mobile .bar {
+	min-height: var(--status);
+	background: var(--nav);
+	padding: 4px 16px;
+	color: var(--nav-text);
+	font-size: 0.8125rem;
+}
+.mobile .bar::after {
+	display: none;
+}
+.mobile .clock {
+	margin: clamp(16px, 8dvh, 88px) auto clamp(12px, 5dvh, 52px);
+	font-size: 1rem;
+	letter-spacing: 0;
+	text-shadow: 0 1px 8px #101336;
+}
+.mobile #hero {
+	display: block;
+	font-size: clamp(2rem, min(14vw, 14dvh), 6rem);
+	letter-spacing: -0.055em;
+	line-height: 1.2;
+}
+.mobile .apps {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(4.1rem, 100%), 1fr));
+	width: min(100%, 21.5rem);
+	padding: 8px;
+	gap: 16px 6px;
+	margin-bottom: var(--rail);
+	overflow: auto;
+	align-items: start;
+}
+#device .apps button {
+	width: 100%;
+	min-height: 44px;
+	color: white;
+	font-size: 0.8125rem;
+	font-weight: 600;
+	text-shadow:
+		0 1px 3px #111,
+		0 1px 5px #111;
+	overflow-wrap: anywhere;
+}
+.mobile .icon {
+	width: clamp(48px, 14vw, 64px);
+	height: auto;
+	aspect-ratio: 1;
+	margin: 0 auto 6px;
+}
+.mobile:has(.panel) :is(.clock, .apps) {
+	display: none;
+}
+#device.mobile .panel {
+	background: var(--paper);
+	color: var(--text);
+	top: calc(var(--status) + 6px);
+	bottom: var(--rail);
+	height: auto;
+	max-height: none;
+	width: min(96%, 40rem);
+	padding: clamp(12px, 2vw, 24px);
+	overflow: auto;
+	scroll-padding: 10px;
+}
+.mobile .panel h2 {
+	line-height: 44px;
+	min-height: 44px;
+	margin-bottom: 10px;
+	font-size: 1.4rem;
+}
+#device .panel .close {
+	width: 44px;
+	height: 44px;
+	border-radius: 50%;
+	background: var(--surface-soft, #f2f2f7);
+}
+.mobile .panel > textarea {
+	display: block;
+	height: calc(100% - 108px);
+	min-height: 44px;
+	font-size: 1rem;
+}
+.mobile .panel form {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	align-items: center;
+}
+.mobile .panel form input {
+	flex: 1 1 10ch;
+	min-width: 0;
+}
+.mobile .panel :is(input:not([type="checkbox"]), label, button) {
+	min-height: 44px;
+}
+#device .panel form .action {
+	margin: 0;
+}
+#device .panel .action {
+	padding: 8px 12px;
+	margin-top: 8px;
+	background: var(--accent, #4a3abb);
+	color: var(--accent-ink, white);
+}
+#device .home {
+	height: 44px;
+	bottom: 6px;
+	background:
+		linear-gradient(currentColor, currentColor) center / 80% 5px no-repeat;
+}
+.orbit-nav {
+	position: absolute;
+	inset: auto 0 0;
+	display: flex;
+	justify-content: center;
+	padding: 6px;
+	gap: 8px;
+	height: var(--rail);
+	background: var(--nav);
+	color: var(--nav-text);
+	touch-action: none;
+}
+#device .orbit-nav button {
+	min-width: 44px;
+	width: min(30%, 9rem);
+	min-height: 44px;
+	font-weight: 600;
+}
+#device .orbit-recents {
+	background: var(--paper);
+	color: var(--text);
+	overflow: auto;
+	max-height: 90dvh;
+}
+#device .orbit-recents button {
+	display: block;
+	width: 100%;
+	margin-block: 10px;
+	background: var(--surface-soft, #f2f2f7);
+	min-height: 44px;
+}
+:focus-visible,
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+	outline: 3px solid var(--accent, #4a3abb);
+	outline-offset: 2px;
+	box-shadow: 0 0 0 6px var(--paper);
+}
+#device :is(.apps, .orbit-nav) button:focus-visible,
+#device .home:focus-visible {
+	outline-color: var(--nav-text);
+	box-shadow: 0 0 0 6px var(--nav);
+}
+@media (max-width: 25rem) {
+	header strong {
+		font-size: 1rem;
+	}
+	header i {
+		display: none;
+	}
+	#environment {
+		flex: 1;
+	}
+}
+@media (max-height: 32rem) {
+	.mobile .clock {
+		margin: 6px;
+	}
+	.mobile #hero {
+		font-size: 2rem;
+	}
+	.mobile .apps {
+		width: min(100%, 32rem);
+		grid-template-columns: repeat(5, 1fr);
+		gap: 4px;
+	}
+	.mobile .icon {
+		width: 44px;
+	}
+	#device.mobile .panel {
+		padding: 8px;
+		top: var(--status);
+	}
+	.mobile .panel h2 {
+		margin-bottom: 4px;
+	}
+	.mobile .panel > textarea {
+		height: calc(100% - 100px);
+	}
+}
+/* Collapse nonessential phone chrome when the keyboard resizes the viewport. */
+@media (max-height: 23rem) {
+	:root {
+		--status: 0px;
+		--rail: 44px;
+	}
+	.mobile .bar,
+	.mobile .clock {
+		display: none;
+	}
+	.orbit-nav {
+		padding-block: 0;
+	}
+	#device .home {
+		bottom: 0;
+	}
+}
+@media (min-width: 54rem) and (min-height: 35rem) {
+	.mobile .apps {
+		width: min(100%, 32rem);
+	}
+	#device:has(.panel) .apps {
+		position: absolute;
+		left: 4%;
+		top: var(--status);
+		bottom: var(--rail);
+		display: grid;
+		visibility: visible;
+		align-content: center;
+		grid-template-columns: repeat(2, 1fr);
+		margin: 0;
+		width: 25%;
+	}
+	#device.mobile .panel {
+		width: min(62%, 50rem);
+		right: 5%;
+		top: calc(var(--status) + 20px);
+		bottom: calc(var(--rail) + 16px);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	#device button {
+		transition: none;
+		transform: none;
+	}
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more),
+	(forced-colors: active) {
+	.mobile .bar,
+	.mobile .clear .icon,
+	.orbit-nav {
+		background: var(--nav);
+		backdrop-filter: none;
+	}
+	.mobile .apps button {
+		text-shadow: none;
+	}
+	#device.mobile {
+		background: var(--nav);
+	}
+	#device.mobile::before,
+	#device.mobile::after {
+		display: none;
+	}
+}
+
+header i {
+	border-color: var(--accent, #4a3abb);
+	outline-color: var(--accent, #4a3abb);
+}
+.mobile:not(.clear, .dark) .icon {
+	color: #111736;
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+	.mobile .icon,
+	.mobile:not(.clear, .dark) .icon {
+		border: 2px solid currentColor;
+		background: var(--nav);
+		color: var(--nav-text);
+	}
+	#device .panel .action {
+		background: ButtonFace;
+		color: ButtonText;
+		border: 2px solid ButtonText;
+	}
+}
