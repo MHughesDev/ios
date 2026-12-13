@@ -54,7 +54,13 @@ jobs:
           persist-credentials: false
           submodules: true
       - run: xcodebuild -version
-      - run: python3 simulator.py list
+      - name: Discover installed devices after Xcode initializes
+        run: |
+          set -o pipefail
+          python3 simulator.py list 2>&1 | tee "$RUNNER_TEMP/devices.txt" || {
+            echo "::error::$(tail -1 "$RUNNER_TEMP/devices.txt")"
+            exit 1
+          }
       - name: Boot an available phone and shut it down
         run: |
           python3 - <<'PY'

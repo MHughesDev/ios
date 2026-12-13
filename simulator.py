@@ -25,7 +25,7 @@ def inventory(data):
 
 def devices():
     host.developer_dir()
-    return inventory(json.loads(host.run("/usr/bin/xcrun", "simctl", "list", "--json", timeout=90)))
+    return inventory(json.loads(host.run("/usr/bin/xcrun", "simctl", "list", "--json", timeout=300)))
 
 
 def choose(rows):
