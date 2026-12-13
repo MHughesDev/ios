@@ -423,3 +423,50 @@ header i {
 		padding: 4px 6px;
 	}
 }
+
+/* Reflow according to the user's text size, even when screen width is unchanged. */
+header {
+	container: mobile-header / inline-size;
+}
+#device.mobile {
+	container: phone / inline-size;
+}
+.mobile .apps {
+	grid-auto-rows: max-content;
+}
+@container mobile-header (width < 14em) {
+	header strong {
+		display: none;
+	}
+	#environment {
+		min-width: 44px;
+		padding-inline: 4px;
+	}
+	#info,
+	#add {
+		flex-shrink: 0;
+		padding-inline: 6px;
+		max-width: none;
+	}
+	#add {
+		font-size: 1rem;
+	}
+}
+@container phone (width < 14em) {
+	.mobile .clock {
+		display: none;
+	}
+	.mobile .apps {
+		margin-top: auto;
+		margin-bottom: auto;
+		max-height: calc(100% - var(--rail) - 3rem);
+	}
+	.orbit-nav {
+		gap: 0;
+	}
+	#device .orbit-nav button {
+		width: auto;
+		font-size: 0.875rem;
+		flex: 1 0 auto;
+	}
+}

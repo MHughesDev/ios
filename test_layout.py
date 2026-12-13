@@ -104,3 +104,29 @@ class LayoutTests(unittest.TestCase):
                 self.reachable(self.button("Close"))
                 self.reachable(self.button("Home"))
                 self.capture(f"{width}x{height}-draft")
+
+    def test_enlarged_text_navigation_and_long_note(self):
+        page = self.page
+        page.set_viewport_size(dict(width=320, height=568))
+        page.emulate_media(forced_colors="active")
+        page.add_style_tag(content=":root { font-size: 200% }")
+        self.reachable(page.locator("#environment"))
+        for control in page.locator("#info, .orbit-nav button, .apps button").all():
+            self.reachable(control)
+            self.assertTrue(control.evaluate("""el =>
+                el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight"""),
+                control.inner_text())
+        self.capture("320-forced-large")
+        draft = "Tea and a walk · 東京\n" * 450
+        notes = self.button("Notes")
+        notes.press("Enter")
+        editor = page.get_by_role("textbox", name="Note", exact=True)
+        editor.fill(draft)
+        page.keyboard.press("Escape")
+        self.assertTrue(notes.evaluate("el => el === document.activeElement"))
+        page.keyboard.press("Tab")
+        self.assertTrue(self.button("Timer").evaluate("el => el === document.activeElement"))
+        notes.press("Enter")
+        self.assertEqual(editor.input_value(), draft)
+        self.button("Close").press("Enter")
+        self.assertTrue(notes.evaluate("el => el === document.activeElement"))
