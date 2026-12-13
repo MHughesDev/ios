@@ -83,10 +83,11 @@ def exclusive(udid):
         yield
 
 
-def choose(rows):
+def choose(rows, *, status_only=False):
     # Pass names as arguments so custom device names remain data.
-    script = """on run labels
-        set picked to choose from list labels with title "Orbit Mobile" with prompt "Open a device in Simulator"
+    prompt = "Select a device for a read-only status check" if status_only else "Open a device in Simulator"
+    script = f"""on run labels
+        set picked to choose from list labels with title "Orbit Mobile" with prompt "{prompt}"
         if picked is false then return ""
         return item 1 of picked
     end run"""
