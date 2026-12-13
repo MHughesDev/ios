@@ -10,9 +10,11 @@ python -m pip install playwright==1.55.0
 python -m playwright install chromium
 node --test test.js
 python -m unittest
-python mac/orbit/build.py
+python tests/mobile/check.py
 python smoke.py
 ```
+
+For a fast checkout check before installing Playwright, run `python tests/mobile/check.py --pin-only`. The full command checks the exact Mac gitlink and a missing-pin fixture, builds the browser package with its license, rejects unexpected entries and checks keyboard access, touch activation and isolated notes after reload at 390×844. Run it on a fresh recursive clone. If package files are stale, inspect them and retry from a clean checkout.
 
 The smoke harness serves dist on ephemeral loopback. Keep the default screenshot unchanged unless intentionally refreshing it with UPDATE_PREVIEW=1. Review the rendered page. Record dependency, platform and skipped checks in every PR.
 

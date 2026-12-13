@@ -14,23 +14,19 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          submodules: true
+          submodules: recursive
       - uses: actions/setup-node@v6
         with:
           node-version: 22
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - run: python tests/mobile/check.py --pin-only
       - run: python -m pip install playwright==1.55.0
       - run: node --test test.js
       - run: python -m unittest
-      - run: python mac/orbit/build.py
+      - run: python tests/mobile/check.py
       - run: python smoke.py
-      - name: Include distribution license and notices
-        run: |
-          cp LICENSE dist/LICENSE
-          if test -f NOTICE; then cp NOTICE dist/NOTICE; fi
-          cmp LICENSE dist/LICENSE
       - uses: actions/upload-artifact@v6
         with:
           name: orbit-mobile
