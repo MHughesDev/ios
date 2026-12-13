@@ -1,5 +1,13 @@
 # Local Simulator lifecycle
 
+Run `python3 readiness.py` before choosing a device. A `ready` result counts only unique
+devices that are shut down or booted. The open picker omits devices that are being
+created, starting up or shutting down. If all are busy, `devices_busy` means to wait
+and run the check again. A missing or duplicate ID or unknown state gives
+`probe_failed` instead. Refresh the inventory in Xcode before retrying. The list
+command still shows transitions. Explicit open never substitutes another device,
+and an explicit stop checks the live state under the device lock.
+
 Use the [launcher](README.md) on a Mac with a selected full Xcode installation. Each selection snapshots the developer directory, runtime identifier, model and UDID. Orbit checks the active inventory again before boot or explicit shutdown. Reopen the picker if the device disappears, its identity changes or the operation is busy. Identical display names do not determine identity.
 
 One operation per UDID is allowed per local user. Different devices can proceed independently. These locks coordinate Orbit processes only. Simulator or Xcode can still change device state outside Orbit.

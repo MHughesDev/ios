@@ -1,6 +1,6 @@
 # Orbit Mobile working queue
 
-Start with [M1 · Everyday mobile](https://github.com/MHughesDev/ios/milestone/1). The session lead owns integration and can take lane 1. Use up to six contributors total when available. One active issue, branch and isolated worktree per contributor. Check issue comments and open PRs for ownership before starting. If working alone, follow the merge order below.
+Check [open issues](https://github.com/MHughesDev/ios/issues?q=is%3Aissue%20is%3Aopen) against the [verification record](EVIDENCE.md). The six lanes below describe the original [M1 · Everyday mobile](https://github.com/MHughesDev/ios/milestone/1) scope. The session lead owns integration. Use up to six contributors total when available. One active issue, branch and isolated worktree per contributor. Check issue comments and open PRs for ownership before starting. If working alone, follow the merge order below.
 
 ## Lane 1 · [Separate workspace style from installed runtime](https://github.com/MHughesDev/ios/issues/2)
 
@@ -52,7 +52,7 @@ Exercise recursive clone, missing submodule instructions, keyboard focus, touch 
 
 ## Merge order and coordination
 
-Start all six lanes with independent fixtures. Land profiles, readiness and simulator selection first. Confirm the Mac overlay hook exists on a merged upstream revision and adopt it by a separate tested pin PR before connecting the new layout and navigation. Merge layout, navigation and final browser regressions in that order. The lead coordinates simulator.py imports and workflow changes. The existing pin supports the baseline only.
+Start all six lanes with independent fixtures. Land profiles, readiness and simulator selection first. Confirm the Mac overlay hook exists on a merged upstream revision and adopt it by a separate tested pin PR before connecting the new layout and navigation. Merge layout, navigation and final browser regressions in that order. The lead coordinates simulator.py imports and workflow changes. The [first overlay pin](https://github.com/MHughesDev/ios/pull/19) landed after Mac #15. Consult the [verification record](EVIDENCE.md) before claiming a lane.
 
 Do not postpone tests to lane 6. Each feature ships its own regression test. A lane that needs another repo should link the blocking issue, keep independent tests moving and avoid temporary forks of shared code. Report the issue number, touched paths, tests, PR, merge SHA and any blocker at handoff.
 

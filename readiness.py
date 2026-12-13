@@ -12,7 +12,9 @@ class Report:
     message: str
 
 
-BROWSER = "Browser option: extract the orbit-mobile build from GitHub Actions and open index.html."
+BROWSER = ("Browser option: extract orbit-mobile from GitHub Actions. In the folder containing "
+           "index.html, run python -m http.server 8081 --bind 127.0.0.1 and open "
+           "http://127.0.0.1:8081/ in the same browser profile to keep local work.")
 
 
 def diagnose():
@@ -22,7 +24,7 @@ def diagnose():
         return Report("unsupported_host", "Apple Simulator requires a Mac with Xcode.")
 
     from mac.orbit import host
-    from simulator import inventory
+    from simulator import BUSY_MESSAGE, inventory, openable_devices
 
     try:
         developer = host.developer_dir()
@@ -43,11 +45,14 @@ def diagnose():
         rows = [row for row in inventory(data)
                 if row["type"].startswith(("com.apple.CoreSimulator.SimDeviceType.iPhone-",
                                            "com.apple.CoreSimulator.SimDeviceType.iPad-"))]
+        available = openable_devices(rows)
     except (host.HostError, KeyError, ValueError, TypeError, AttributeError):
         return Report("probe_failed", "Could not read Simulator inventory. Open Xcode and retry.")
     if not rows:
         return Report("no_devices", "Create an iPhone or iPad in Xcode > Window > Devices and Simulators.")
-    return Report("ready", f"Xcode {match[1]} (build {match[2]}). Available devices: {len(rows)}. "
+    if not available:
+        return Report("devices_busy", BUSY_MESSAGE)
+    return Report("ready", f"Xcode {match[1]} (build {match[2]}). Available devices: {len(available)}. "
                   "Run python3 simulator.py to choose one.")
 
 
