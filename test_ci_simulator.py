@@ -15,11 +15,13 @@ class CheckTests(TestCase):
         devices = [dict(type="iPhone", state="Booted", id="user"),
                    dict(type="iPhone", state="Shutdown", id="disposable")]
         with mock.patch.object(ci, "devices", return_value=devices), \
-                mock.patch.object(ci, "boot") as boot, \
+                mock.patch.object(ci, "session") as session, \
                 mock.patch.object(ci, "capture", side_effect=ValueError("private path")), \
-                mock.patch.object(ci.host, "run") as run, redirect_stdout(io.StringIO()) as output:
+                redirect_stdout(io.StringIO()) as output:
+            live = session.return_value.__enter__.return_value
             with self.assertRaisesRegex(SystemExit, "during screen capture"):
                 ci.check()
-            boot.assert_called_once_with(devices[1], show=False)
-            self.assertEqual(run.call_args.args[-2:], ("shutdown", "disposable"))
+            session.assert_called_once_with(devices[1])
+            live.boot.assert_called_once_with(show=False)
+            live.shutdown.assert_called_once_with()
             self.assertNotIn("disposable", output.getvalue())

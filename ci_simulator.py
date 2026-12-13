@@ -3,13 +3,13 @@ import tempfile
 import time
 from pathlib import Path
 
-from simulator import boot, devices, host
+from simulator import devices, host, session, simctl
 
 
-def capture(udid, output):
+def capture(device, output):
     for attempt in range(6):
         try:
-            host.run("/usr/bin/xcrun", "simctl", "io", udid, "screenshot", str(output))
+            simctl(device["developer"], "io", device["id"], "screenshot", str(output))
             if output.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"):
                 return
         except (OSError, host.HostError):
@@ -27,17 +27,20 @@ def check():
         phase = "selection"
         device = candidates[0]
         phase = "boot"
-        try:
-            boot(device, show=False)
-            phase = "screen capture"
-            with tempfile.TemporaryDirectory() as folder:
-                capture(device["id"], Path(folder) / "frame.png")
-        finally:
+        with session(device) as live:
             try:
-                host.run("/usr/bin/xcrun", "simctl", "shutdown", device["id"], timeout=90)
-            except host.HostError:
-                phase = "shutdown"
-                raise
+                live.boot(show=False)
+                if not live.owned:
+                    raise RuntimeError("Device already in use")
+                phase = "screen capture"
+                with tempfile.TemporaryDirectory() as folder:
+                    capture(device, Path(folder) / "frame.png")
+            finally:
+                try:
+                    live.shutdown()
+                except host.HostError:
+                    phase = "shutdown"
+                    raise
     except Exception:
         # Simulator diagnostics can contain device identities and local paths.
         raise SystemExit(f"::error::Simulator check failed during {phase}") from None
