@@ -46,6 +46,17 @@ def verify(directory, runtime, model, name, udid):
     return matches[0]["state"]
 
 
+def ensure_booted(directory, runtime, model, name, udid):
+    state = verify(directory, runtime, model, name, udid)
+    if state == "Shutdown":
+        simctl(directory, "boot", udid, timeout=120)
+    elif state not in ("Booting", "Booted"):
+        raise ValueError("Unexpected device transition")
+    simctl(directory, "bootstatus", udid, timeout=360)
+    if verify(directory, runtime, model, name, udid) != "Booted":
+        raise ValueError("Simulator did not finish booting")
+
+
 def exercise(directory, runtime, model):
     name = "OrbitProbe-" + uuid4().hex
     phase = "create"
@@ -59,6 +70,10 @@ def exercise(directory, runtime, model):
         if verify(directory, runtime, model, name, udid) != "Shutdown":
             raise ValueError("Unexpected initial state")
         owned = udid
+        phase = "boot"
+        # Keep ownership of the boot lifecycle. Xcode may restore an initially
+        # shut-down destination after completing an otherwise passing UI test.
+        ensure_booted(directory, runtime, model, name, udid)
         with tempfile.TemporaryDirectory() as folder:
             phase = "build, install and UI test"
             output = host.run("/usr/bin/env", f"DEVELOPER_DIR={directory}", "/usr/bin/xcodebuild",
@@ -70,9 +85,10 @@ def exercise(directory, runtime, model):
             phase = "assert executed test"
             if not re.search(r"Test Case .*testSaveAndRestart.* passed", output):
                 raise ValueError("Missing passing case")
+        phase = "post-test boot"
+        ensure_booted(directory, runtime, model, name, udid)
         phase = "uninstall"
-        verify(directory, runtime, model, name, udid)
-        simctl(directory, "uninstall", udid, "org.orbitmobile.probe")
+        simctl(directory, "uninstall", udid, "org.orbitmobile.probe", timeout=90)
         result = "verified"
     except Exception:
         result = f"failed at {phase}"
@@ -109,6 +125,7 @@ def check():
     for version, runtime, model in targets:
         result, cleanup = exercise(directory, runtime, model)
         lines.append(f"| {version} | {model.split('.')[-1]} | {result} | {cleanup} |")
+        print(f"::notice::iOS {version} {model.split('.')[-1]} {result}, cleanup {cleanup}", flush=True)
         passed &= result == "verified" and cleanup == "deleted"
     if len(targets) < 2:
         lines.append("\nFewer than two eligible iOS runtimes. Cross-version coverage is untested.")
