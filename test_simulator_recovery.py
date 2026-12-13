@@ -78,3 +78,25 @@ class RecoveryTests(TestCase):
         self.assertIn(("io", "target"), self.commands)
         self.assertEqual(self.commands[-1], ("shutdown", "target"))
         self.assertEqual(self.states, {"existing": "Booted", "target": "Shutdown"})
+
+    @skipIf(sys.platform == "win32", "CI runner uses macOS file locking")
+    def test_ci_reconnects_without_duplicate_boot_or_identity_output(self):
+        folder = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(mock.patch.object(Path, "home", return_value=Path(folder)))
+        output = self.enterContext(mock.patch("builtins.print"))
+        with mock.patch.object(ci, "capture") as capture:
+            ci.check()
+        self.assertEqual([call.args[0]["id"] for call in capture.call_args_list], ["target", "target"])
+        self.assertEqual(self.commands, [(cmd, "target") for cmd in ("boot", "bootstatus", "shutdown")])
+        lines = "\n".join(call.args[0] for call in output.call_args_list)
+        self.assertIn("iPhone-15, iOS 18.1", lines)
+        self.assertIn("Existing devices still running: 1", lines)
+        for private in ("Same name", "target", "/Fixture"):
+            self.assertNotIn(private, lines)
+
+    def test_invalid_model_never_reaches_ci_output(self):
+        self.model = "com.apple.CoreSimulator.SimDeviceType.iPhone-secret path"
+        with mock.patch("builtins.print") as output, self.assertRaisesRegex(SystemExit, "selection"):
+            ci.check()
+        self.assertNotIn("secret", str(output.call_args_list))
+        self.assertEqual(self.commands, [])

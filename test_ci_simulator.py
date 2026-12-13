@@ -12,8 +12,10 @@ class CheckTests(TestCase):
             self.assertEqual(str(outcome.exception), "::error::Simulator check failed during discovery")
 
     def test_only_shutdown_phone_is_owned_and_cleaned_up(self):
-        devices = [dict(type="iPhone", state="Booted", id="user"),
-                   dict(type="iPhone", state="Shutdown", id="disposable")]
+        phone = dict(type="com.apple.CoreSimulator.SimDeviceType.iPhone-15",
+                     developer="/private", runtime="iOS-18", version="18.1")
+        devices = [dict(phone, state="Booted", id="user"),
+                   dict(phone, state="Shutdown", id="disposable")]
         with mock.patch.object(ci, "devices", return_value=devices), \
                 mock.patch.object(ci, "session") as session, \
                 mock.patch.object(ci, "capture", side_effect=ValueError("private path")), \

@@ -1,9 +1,11 @@
 """Check a disposable runner's Simulator without publishing its inventory."""
+from contextlib import contextmanager
+import re
 import tempfile
 import time
 from pathlib import Path
 
-from simulator import devices, host, session, simctl
+from simulator import Session, devices, host, session, simctl
 
 
 def capture(device, output):
@@ -19,32 +21,69 @@ def capture(device, output):
     raise RuntimeError("No valid frame")
 
 
-def check():
-    phase = "discovery"
+@contextmanager
+def stage(phase):
+    started = time.monotonic()
     try:
-        candidates = [d for d in devices() if d["state"] == "Shutdown" and "iPhone" in d["type"]]
+        yield
+    except Exception:
+        # Simulator diagnostics may include local identities and paths.
+        raise SystemExit(f"::error::Simulator check failed during {phase}") from None
+    finally:
+        print(f"{phase}: {time.monotonic() - started:.1f}s", flush=True)
+
+
+def running(rows):
+    return {(row["developer"], row["runtime"], row["type"], row["id"])
+            for row in rows if row["state"] == "Booted"}
+
+
+def check():
+    with stage("discovery"):
+        rows = devices()
+        existing = running(rows)
+        candidates = [d for d in rows if d["state"] == "Shutdown" and "iPhone" in d["type"]]
         print(f"Available shutdown phones: {len(candidates)}")
-        phase = "selection"
+    with stage("selection"):
         device = candidates[0]
-        phase = "boot"
-        with session(device) as live:
-            try:
+        model = device["type"].split(".")[-1]
+        version = device["version"]
+        if not (re.fullmatch(r"iPhone-[A-Za-z0-9-]{1,60}", model) and
+                re.fullmatch(r"[0-9]{1,3}(?:[.][0-9]{1,3}){0,2}", version)):
+            raise ValueError("Unexpected device type or runtime")
+        print(f"Selected model: {model}, iOS {version}", flush=True)
+
+    with stage("locked session"), session(device) as live:
+        try:
+            with stage("boot"):
                 live.boot(show=False)
                 if not live.owned:
                     raise RuntimeError("Device already in use")
-                phase = "screen capture"
+            with stage("screen capture"), tempfile.TemporaryDirectory() as folder:
+                capture(device, Path(folder) / "frame.png")
+            with stage("reattachment"):
+                # Retain the original lock and cleanup owner. A fresh observer
+                # may reattach to this exact phone but must never restart it.
+                attached = Session(dict(device))
+                if attached.observe() != "Booted":
+                    raise RuntimeError("Lost phone")
+                attached.shutdown()
+                if attached.owned or live.observe() != "Booted":
+                    raise RuntimeError("Lost ownership")
                 with tempfile.TemporaryDirectory() as folder:
-                    capture(device, Path(folder) / "frame.png")
-            finally:
-                try:
-                    live.shutdown()
-                except host.HostError:
-                    phase = "shutdown"
-                    raise
-    except Exception:
-        # Simulator diagnostics can contain device identities and local paths.
-        raise SystemExit(f"::error::Simulator check failed during {phase}") from None
-    print("Boot, screen capture and shutdown passed")
+                    capture(attached.device, Path(folder) / "reattached.png")
+        finally:
+            with stage("shutdown"):
+                live.shutdown()
+
+    if existing:
+        with stage("existing devices"):
+            if not existing <= running(devices()):
+                raise RuntimeError("An existing device changed")
+        print(f"Existing devices still running: {len(existing)}")
+    else:
+        print("Existing devices: none available to verify")
+    print("Boot, capture, observer reattachment and shutdown passed")
 
 
 if __name__ == "__main__":
