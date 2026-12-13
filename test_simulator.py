@@ -104,3 +104,32 @@ class Tests(TestCase):
                         self.fail("Concurrent operation was admitted")
             with sim.session(PHONE):
                 pass
+
+    def test_open_picker_excludes_busy_devices_without_substitution(self):
+        busy = dict(PHONE, state="Shutting Down")
+        with (mock.patch.object(sim, "devices", return_value=[busy, OTHER]),
+              mock.patch.object(sim, "choose", return_value=None) as choose,
+              mock.patch.object(sim, "session") as session):
+            with mock.patch("sys.argv", ["simulator.py", "open"]):
+                sim.main()
+            choose.assert_called_once_with([OTHER])
+            with (mock.patch("sys.argv", ["simulator.py", "open", PHONE["id"]]),
+                  self.assertRaisesRegex(sim.host.HostError, "try again")):
+                sim.main()
+            session.assert_not_called()
+
+    def test_no_picker_for_busy_or_invalid_inventory(self):
+        for rows in [[dict(PHONE, state="Booting")], [PHONE, PHONE], [dict(PHONE, id="")]]:
+            with (mock.patch.object(sim, "devices", return_value=rows),
+                  mock.patch.object(sim, "choose") as choose,
+                  mock.patch("sys.argv", ["simulator.py", "open"]),
+                  self.assertRaises(sim.host.HostError)):
+                sim.main()
+            choose.assert_not_called()
+
+    @mock.patch.object(sim, "devices", return_value=[dict(PHONE, state="Booting")])
+    @mock.patch.object(sim, "session")
+    def test_stop_still_checks_live_state_even_if_busy(self, session, _):
+        with mock.patch("sys.argv", ["simulator.py", "stop", PHONE["id"]]):
+            sim.main()
+        session.return_value.__enter__.return_value.shutdown.assert_called_once_with(explicit=True)

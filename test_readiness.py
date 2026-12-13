@@ -44,6 +44,8 @@ class ReadinessTests(TestCase):
         self.assertEqual(code, int(state != "ready"))
         if system != "Darwin":
             run.assert_not_called()
+        if state == "devices_busy":
+            self.assertIn("try again", text)
         if state == "ready":
             self.assertIn("Xcode 16.3 (build 16E140)", text)
             self.assertIn("Available devices: 1", text)
@@ -68,3 +70,14 @@ class ReadinessTests(TestCase):
         self.check("probe_failed", error=host.HostError("private"))
         self.check("probe_failed", error="private")
         self.check("probe_failed", error="{}")
+
+    def test_transitions_and_malformed_inventory(self):
+        for state in ("Creating", "Booting", "Shutting Down"):
+            with self.subTest(state=state):
+                busy = dict(DEVICE, state=state)
+                self.check("devices_busy", [busy])
+                self.check("ready", [busy, dict(DEVICE, udid="second", state="Booted")])
+        for bad in (dict(DEVICE, udid="  "), dict(DEVICE, udid=None),
+                    dict(DEVICE, state="private"), dict(DEVICE, state=None)):
+            self.check("probe_failed", [bad])
+        self.check("probe_failed", [DEVICE, dict(DEVICE, state="Booting")])

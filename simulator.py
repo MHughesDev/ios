@@ -29,6 +29,25 @@ def inventory(data):
     return sorted(rows, key=lambda d: tuple(map(int, d["version"].split("."))), reverse=True)
 
 
+BUSY_MESSAGE = "Simulator is changing device state. Wait a moment and try again."
+
+
+def openable_devices(rows):
+    """Validate the whole selection before excluding transitional devices."""
+    seen = set()
+    usable = []
+    for row in rows:
+        udid = row["id"]
+        if not isinstance(udid, str) or not udid or udid != udid.strip() or udid in seen:
+            raise host.HostError("Simulator returned missing or duplicate IDs. Refresh the inventory.")
+        seen.add(udid)
+        if row["state"] in ("Booted", "Shutdown"):
+            usable.append(row)
+        elif row["state"] not in ("Booting", "Creating", "Shutting Down"):
+            raise host.HostError("Simulator returned an unknown device state. Refresh the inventory.")
+    return usable
+
+
 def simctl(directory, *args, timeout=30):
     # Keep xcrun on the developer directory used for selection, even if Xcode changes.
     return host.run("/usr/bin/env", f"DEVELOPER_DIR={directory}",
@@ -145,6 +164,13 @@ def main():
     if args.action == "list":
         print(json.dumps([{k: v for k, v in row.items() if k != "developer"} for row in rows], indent=2))
         return
+    if args.action == "open":
+        available = openable_devices(rows)
+        requested_busy = (args.udid and any(row["id"] == args.udid for row in rows)
+                          and not any(row["id"] == args.udid for row in available))
+        if requested_busy or (not args.udid and not available):
+            raise host.HostError(BUSY_MESSAGE)
+        rows = available
     if args.udid:
         selected = next((d for d in rows if d["id"] == args.udid), None)
         if selected is None:
