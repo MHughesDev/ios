@@ -1,6 +1,6 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { compare, profiles } = require("./profiles");
+const { compare } = require("./profiles");
 test("numeric OS comparisons", () => {
 	for (const [target, min, result] of [
 		["18.10", "18.9", "meets"],
@@ -12,8 +12,14 @@ test("numeric OS comparisons", () => {
 	])
 		assert.equal(compare(target, min), result);
 });
-test("revisioned profiles", () => {
-	assert.equal(new Set(profiles.map((p) => p.id)).size, profiles.length);
-	for (const p of profiles)
-		assert.equal(p.id, p.family + "-" + p.version + "-r1");
+const { validateCatalog } = require("./mac/orbit/catalog-contract.cjs");
+const catalog = require("./profiles");
+test("pinned Mac interface accepts mobile catalog", () => validateCatalog(catalog, "mobile"));
+test("new styles cannot replace saved mobile identities", () => {
+    const profiles = catalog.profiles.slice(1);
+    assert.throws(() => validateCatalog({...catalog, profiles}, "mobile"), /Lost saved profile mobile-17-r1/);
+});
+test("new mobile revisions can coexist with older styles", () => {
+    const next = {...catalog.profiles[0], id:"mobile-17-r2"};
+    validateCatalog({...catalog, profiles:[...catalog.profiles, next]}, "mobile");
 });

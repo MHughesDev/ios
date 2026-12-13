@@ -1,5 +1,8 @@
 # Orbit Mobile architecture and behavior
 
+Read the [accepted architecture decisions](DECISIONS.md) before changing shared boundaries. They govern implementation direction.
+
+
 ## Boundaries
 
 Own mobile profiles, touch interactions, the native device picker and Simulator lifecycle. Mac owns shared rendering, storage, build tools and host discovery. Treat the mac submodule as read-only. Request upstream changes by issue and adopt reviewed commits in pin PRs. The [sibling project](https://github.com/MHughesDev/mac) is the only related public project needed for this design. No proprietary orchestration code, billing, credentials or private fixtures belong here.

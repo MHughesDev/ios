@@ -26,6 +26,11 @@ jobs:
       - run: python -m unittest
       - run: python mac/orbit/build.py
       - run: python smoke.py
+      - name: Include distribution license and notices
+        run: |
+          cp LICENSE dist/LICENSE
+          if test -f NOTICE; then cp NOTICE dist/NOTICE; fi
+          cmp LICENSE dist/LICENSE
       - uses: actions/upload-artifact@v6
         with:
           name: orbit-mobile
@@ -37,7 +42,7 @@ jobs:
           path: dist
   deploy:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: browser
+    needs: [browser, simulator]
     environment: github-pages
     permissions:
       pages: write
@@ -54,21 +59,5 @@ jobs:
           persist-credentials: false
           submodules: true
       - run: xcodebuild -version
-      - name: Discover installed devices after Xcode initializes
-        run: |
-          set -o pipefail
-          python3 simulator.py list 2>&1 | tee "$RUNNER_TEMP/devices.txt" || {
-            echo "::error::$(tail -1 "$RUNNER_TEMP/devices.txt")"
-            exit 1
-          }
-      - name: Boot an available phone and shut it down
-        run: |
-          python3 - <<'PY'
-          from simulator import devices, boot, host
-          device = next(d for d in devices() if d["state"] == "Shutdown" and "iPhone" in d["type"])
-          try:
-              boot(device, show=False)
-              host.run("/usr/bin/xcrun","simctl","io",device["id"],"screenshot","/tmp/orbit.png")
-          finally:
-              host.run("/usr/bin/xcrun","simctl","shutdown",device["id"])
-          PY
+      - name: Discover, boot, capture and shut down an iPhone
+        run: python3 ci_simulator.py

@@ -1,5 +1,8 @@
 # Orbit Mobile session handoff
 
+Read the [accepted architecture decisions](DECISIONS.md) before changing shared boundaries. They govern implementation direction.
+
+
 Start by reading [Vision](VISION.md), [Roadmap](ROADMAP.md), [Architecture](ARCHITECTURE.md), [Integration](INTEGRATION.md), [Design](DESIGN.md), [Compatibility](COMPATIBILITY.md) and [Testing](TESTING.md). Use [Tasks](TASKS.md) to select the first open, unclaimed issue. The first lead assignment is [Separate workspace style from installed runtime](https://github.com/MHughesDev/ios/issues/2). Verify the current issue status before acting. These documents describe future goals as well as shipped behavior.
 
 Own mobile profiles, touch interactions, the native device picker and Simulator lifecycle. Mac owns shared rendering, storage, build tools and host discovery. Treat the mac submodule as read-only. Request upstream changes by issue and adopt reviewed commits in pin PRs.
