@@ -61,3 +61,7 @@ Do not postpone tests to lane 6. Each feature ships its own regression test. A l
 - [M2 · Simulator reliability](https://github.com/MHughesDev/ios/milestone/2) starts with [Adopt the reviewed shared shell and validate native recovery](https://github.com/MHughesDev/ios/issues/8).
 - [M3 · Connected sessions](https://github.com/MHughesDev/ios/milestone/3) starts with [Integrate consent-based mobile session control](https://github.com/MHughesDev/ios/issues/9).
 - [M4 · Application research](https://github.com/MHughesDev/ios/milestone/4) starts with [Publish a simulator application compatibility matrix](https://github.com/MHughesDev/ios/issues/10).
+
+## Cross-project gates
+
+M1 requires a first pin after Mac #2 lands its optional mount, open, home and switch hooks. The mobile lead opens that pin-only PR before merging #4 and #3. Do not wait for M2. In M2, Mac #8 publishes a full candidate contract. Adopt it through a separate pin and report mobile #8 results before both projects close the milestone. For M3, start mobile #9 with the Mac #9 fixture and merge after the supported upstream interface lands.
