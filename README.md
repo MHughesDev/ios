@@ -25,6 +25,10 @@ python -m http.server 8081 --directory dist --bind 127.0.0.1
 
 Open http://127.0.0.1:8081. Choose **+** for a workspace inspired by iOS 17, 18 or 26. **Versions** checks only the minimum OS number. Local data is unencrypted browser storage. Use one tab and save important notes separately.
 
+## Check native readiness
+
+Run `python3 readiness.py` from a checkout to check the Mac dependency, host, selected Xcode version and build, available iOS runtimes and devices. Exit 0 indicates an available device, without asserting that it can boot. Exit 1 gives a next step and a browser alternative. The check does not boot a device, download tools or change settings. Paths, names, device IDs and raw tool errors stay out of the report.
+
 ## Native mode on a Mac
 
 Install full Xcode, finish its first launch and select it in Xcode settings. Install the desired iOS runtime in Components and add a phone or tablet in Devices and Simulators. Open **Open Simulator.command** or run `python3 simulator.py`. Choose a device to boot it and open Apple's Simulator. If Simulator is already running, select the booted device in its Window menu.
