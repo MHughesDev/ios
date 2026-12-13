@@ -47,3 +47,17 @@ There is no privileged web-to-Xcode bridge. Future automation uses the Mac local
 First prove an owned fixture in Xcode Simulator. Record the build target, runtime, device class, Xcode version and observed workflow. Compare the oldest and newest compatible available runtimes. If only one is available, mark the gap explicitly. Real-device, simulator and portable execution are different test categories. Never infer App Store compatibility.
 
 A portable mobile runtime may share a reviewed Mac interpreter and graphics interfaces after the Mac research gate. Keep mobile application APIs separate. No external application imports until provenance, permissions, containment and resource limits are independently reviewed. Defer standalone OS work until the browser and native paths have demonstrated user value.
+
+## IOS-09 · Offline mobile hosts
+
+**Accepted 2026-12-13.** This extends IOS-01, IOS-02, IOS-05 and IOS-07. It supersedes no earlier decision. See [MAC-09](https://github.com/MHughesDev/mac/blob/main/DECISIONS.md#mac-09--offline-browser-hosts) for the shared host model.
+
+**Delivery.** A desktop host may embed the reviewed Orbit Mobile static package as an offline web experience. Pin the mobile commit, its reviewed Mac gitlink and the exact artifact digest. Check the package against its manifest before use. Keep the license and notices. Load only the local bundle, without network dependencies, native bridges or host privileges. Reject a missing or mismatched package with a repair action. Never download a moving branch or start a Simulator as a fallback.
+
+**Isolation.** Give each device its own persistent Chromium profile and a stable local origin. Reuse that profile only when reopening the same device. Keep one writer per profile. Separate devices must never share cookies, drafts, IndexedDB or permission grants. Preserve the selected style and saved workspace IDs across upgrades. Deleting a device requires explicit approval and affects only its profile.
+
+**Native boundary.** Use “Orbit Mobile (web)” for the browser option. Show styles and version comparisons separately from installed Simulator runtimes. On a compatible Mac, check full Xcode, the selected runtime and exact available device before a native action. Require explicit selection and consent for the operation and recheck identity immediately before dispatch. If unavailable, explain the blocker and offer the browser as a separate choice. Never substitute a different device, version or execution mode. Browser permissions do not grant native access.
+
+**Evidence and release gates.** The [package tests](https://github.com/MHughesDev/ios/pull/18) cover pin validation and separate notes after reload within one browser. The [native run](https://github.com/MHughesDev/ios/actions/runs/49179630691/job/151289153500) verifies Simulator reattachment. Neither result proves desktop embedding. Before advertising an embedded host, test a cold offline launch, concurrent devices with distinct data, restart recovery, denial of cross-profile reads and native calls, corrupted package rejection, and deletion and rollback of one device while the other remains usable.
+
+**Rollback.** Disable the affected package, retain its profiles and offer a local export. Restore the last verified mobile artifact with its recorded Mac pin and digest. Open a copy first. If storage is incompatible, stop and offer recovery without overwriting or silently resetting the original.
