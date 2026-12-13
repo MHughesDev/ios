@@ -50,6 +50,14 @@ class RecoveryTests(TestCase):
         self.assertEqual(self.states, {"existing": "Booted", "target": "Shutdown"})
         self.assertEqual(self.commands, [(cmd, "target") for cmd in ("boot", "bootstatus", "shutdown")])
 
+    def test_attach_only_does_not_restart_lost_phone(self):
+        client = self.target()
+        with self.assertRaisesRegex(sim.host.HostError, "no longer booted"):
+            client.boot(show=False, attach_only=True)
+        client.shutdown()
+        self.assertFalse(client.owned)
+        self.assertEqual(self.commands, [])
+
     def test_bootstatus_timeout_allows_owned_cleanup(self):
         owner = self.target()
         self.timeout = True
@@ -91,6 +99,7 @@ class RecoveryTests(TestCase):
         lines = "\n".join(call.args[0] for call in output.call_args_list)
         self.assertIn("iPhone-15, iOS 18.1", lines)
         self.assertIn("Existing devices still running: 1", lines)
+        self.assertIn("Client cleanup left harness phone booted", lines)
         for private in ("Same name", "target", "/Fixture"):
             self.assertNotIn(private, lines)
 
