@@ -61,6 +61,14 @@ class LayoutTests(unittest.TestCase):
                     document.documentElement.scrollHeight <= innerHeight"""))
                 for name in ("Tasks", "Notes", "Timer", "Settings", "About", "Home", "New workspace"):
                     self.reachable(self.button(name))
+                for button in page.locator(".orbit-nav button").all():
+                    self.reachable(button)
+                    self.assertTrue(button.evaluate("""button => {
+                        const nav = getComputedStyle(button.parentElement)
+                        const style = getComputedStyle(button)
+                        return style.color === nav.color && style.backgroundColor === nav.backgroundColor &&
+                            style.color !== style.backgroundColor
+                    }"""))
                 self.capture(f"{width}-home")
                 self.button("Tasks").tap()
                 self.reachable(self.button("Add"))
@@ -81,12 +89,17 @@ class LayoutTests(unittest.TestCase):
         note = page.locator("textarea").first
         note.fill("A quiet afternoon")
         note.evaluate("el => el.setSelectionRange(2, 7)")
-        for width, height in ((390, 820), (844, 390), (390, 320), (390, 820)):
+        for width, height in ((390, 820), (844, 390), (390, 320), (320, 320), (320, 568), (390, 820)):
             with self.subTest(width=width, height=height):
                 page.set_viewport_size(dict(width=width, height=height))
                 self.assertEqual(note.input_value(), "A quiet afternoon")
                 self.assertEqual(note.evaluate("el => [el.selectionStart, el.selectionEnd]"), [2, 7])
                 self.reachable(note)
+                # The M2 pin adds search, active-note selection, creation and title fields.
+                for control in page.locator(".orbit-tool input, .orbit-tool select, .orbit-tool .action").all():
+                    self.reachable(control)
+                self.assertTrue(page.locator(".panel").evaluate(
+                    "panel => panel.scrollWidth <= panel.clientWidth && panel.scrollHeight <= panel.clientHeight"))
                 self.reachable(self.button("Save a copy"))
                 self.reachable(self.button("Close"))
                 self.reachable(self.button("Home"))

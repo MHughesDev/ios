@@ -26,3 +26,5 @@ The mobile overlay in `client.css` uses shared tokens where available and fallba
 The overlay uses dynamic viewport height and browser-provided safe area and keyboard insets. A short viewport collapses the status bar. Some keyboards overlay the page without reporting an inset or resizing the layout viewport. Test those devices separately before claiming keyboard support.
 
 Run `python -m unittest test_layout` for Chromium touch checks. Set `ORBIT_CAPTURES` to a scratch directory for screenshots. The rotation check preserves note selection at larger root text size and simulates a keyboard by resizing the viewport. Verify actual keyboards, gesture areas, forced colors and screen readers on hardware.
+
+For shared versions with multiple notes, the short-screen editor places search beside the heading and keeps the note controls above the draft. The reserved navigation row supplies its own foreground and background so changing shared button colors cannot hide its labels. The layout suite checks these controls when present in the built workspace.

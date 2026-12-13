@@ -195,11 +195,25 @@ main > section {
 	touch-action: none;
 }
 #device .orbit-nav button {
+	background: var(--nav);
+	color: var(--nav-text);
+	border: 0;
+	padding: 0;
 	min-width: 44px;
 	width: min(30%, 9rem);
 	min-height: 44px;
 	font-weight: 600;
 }
+#device .orbit-nav button:disabled {
+	opacity: 0.62;
+	cursor: default;
+}
+#device .orbit-nav button:focus-visible {
+	outline-color: var(--nav-text);
+	outline-offset: -4px;
+	box-shadow: none;
+}
+
 #device .orbit-recents {
 	background: var(--paper);
 	color: var(--text);
@@ -221,7 +235,7 @@ input:focus-visible {
 	outline-offset: 2px;
 	box-shadow: 0 0 0 6px var(--paper);
 }
-#device :is(.apps, .orbit-nav) button:focus-visible,
+#device .apps button:focus-visible,
 #device .home:focus-visible {
 	outline-color: var(--nav-text);
 	box-shadow: 0 0 0 6px var(--nav);
@@ -347,5 +361,65 @@ header i {
 		background: ButtonFace;
 		color: ButtonText;
 		border: 2px solid ButtonText;
+	}
+}
+/* Keep search and the note selector full width on small portrait phones. */
+@media (32rem < height <= 39rem) {
+	.mobile .panel:has(.orbit-tool > textarea) {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 44px;
+		grid-template-rows: auto minmax(0, 1fr);
+	}
+	.mobile .panel:has(.orbit-tool > textarea) .close {
+		grid-column: 2;
+		grid-row: 1;
+	}
+	.mobile .panel .orbit-tool:has(> textarea) {
+		grid-column: 1 / -1;
+		grid-template-rows: auto auto auto minmax(50px, 1fr) auto;
+	}
+	.mobile .panel .orbit-tool > textarea {
+		height: 100%;
+	}
+}
+/* Make room for the multi-note toolbar on short screens. */
+@media (max-height: 32rem) {
+	.mobile .panel:has(.orbit-tool > textarea) {
+		display: grid;
+		grid-template-columns: auto minmax(104px, 1.3fr) minmax(0, 1fr) 44px;
+		grid-template-rows: auto auto minmax(50px, 1fr) auto;
+		gap: 6px 8px;
+	}
+	.mobile .panel:has(.orbit-tool > textarea) .close {
+		grid-column: 4;
+		grid-row: 1;
+	}
+	.mobile .panel:has(.orbit-tool > textarea) h2 {
+		margin: 0;
+		font-size: 1.05rem;
+	}
+	.mobile .panel .orbit-tool:has(> textarea) {
+		display: contents;
+	}
+	.mobile .panel .orbit-tool > input[type="search"] {
+		grid-column: 2 / 4;
+	}
+	.mobile .panel .orbit-tool .tool-row:has(select) {
+		grid-column: 1 / 3;
+	}
+	.mobile .panel .orbit-tool:has(> textarea) > input:not([type="search"]) {
+		grid-column: 3 / -1;
+	}
+	.mobile .panel .orbit-tool > textarea,
+	.mobile .panel .orbit-tool > textarea + .tool-row {
+		grid-column: 1 / -1;
+		height: 100%;
+	}
+	.mobile .panel .orbit-tool > textarea + .tool-row {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+	}
+	#device .panel .orbit-tool :is(input, select, button) {
+		padding: 4px 6px;
 	}
 }
