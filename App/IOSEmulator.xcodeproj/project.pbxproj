@@ -19,6 +19,7 @@
 		7D61B36491123680FE411A07 /* ScreenshotRun.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B436AD6B5CED1A62E5EB1DF /* ScreenshotRun.swift */; };
 		528D2327BA8350B03D37DE35 /* CoreSimulatorBridge in Frameworks */ = {isa = PBXBuildFile; productRef = 52E48020B2A66AB385505F89 /* CoreSimulatorBridge */; };
 		A1E6000000000000000000B1 /* DeviceManagerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E6000000000000000000A1 /* DeviceManagerView.swift */; };
+		A1E7000000000000000000B1 /* UpdateNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E7000000000000000000A1 /* UpdateNotice.swift */; };
 		A1E6000000000000000000B2 /* DeviceManagerController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1E6000000000000000000A2 /* DeviceManagerController.swift */; };
 /* End PBXBuildFile section */
 
@@ -34,6 +35,7 @@
 		A42F80C47E6D7036EE5B55C6 /* ScreenInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenInput.swift; sourceTree = "<group>"; };
 		3B436AD6B5CED1A62E5EB1DF /* ScreenshotRun.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotRun.swift; sourceTree = "<group>"; };
 		A1E6000000000000000000A1 /* DeviceManagerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceManagerView.swift; sourceTree = "<group>"; };
+		A1E7000000000000000000A1 /* UpdateNotice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateNotice.swift; sourceTree = "<group>"; };
 		A1E6000000000000000000A2 /* DeviceManagerController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceManagerController.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -72,6 +74,7 @@
 				3B436AD6B5CED1A62E5EB1DF /* ScreenshotRun.swift */,
 				A1E6000000000000000000A2 /* DeviceManagerController.swift */,
 				A1E6000000000000000000A1 /* DeviceManagerView.swift */,
+				A1E7000000000000000000A1 /* UpdateNotice.swift */,
 			);
 			path = IOSEmulator;
 			sourceTree = "<group>";
@@ -159,6 +162,7 @@
 				7D61B36491123680FE411A07 /* ScreenshotRun.swift in Sources */,
 				A1E6000000000000000000B2 /* DeviceManagerController.swift in Sources */,
 				A1E6000000000000000000B1 /* DeviceManagerView.swift in Sources */,
+				A1E7000000000000000000B1 /* UpdateNotice.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

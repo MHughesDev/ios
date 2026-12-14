@@ -1,0 +1,63 @@
+name: Release
+# Builds the iOS Emulator dmg and the runner archive with sha256 checksums (package.yml). A dispatch run stops there:
+# the files are the `release-files` artifact, checked and ready. Only a tag v<version> publishes a GitHub release,
+# and the version must equal the sources' (scripts/check-version.sh). See README, "Releases".
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  package:
+    uses: ./.github/workflows/package.yml
+    with:
+      tag: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+    secrets: inherit
+  publish:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: release-files
+          path: dist
+      - name: Check the checksums again
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#v}"
+          dmg="dist/iOS-Emulator-$version.dmg"
+          test -f "$dmg"
+          runner_zip="$(ls dist/devicelab-ios-runner-*-iphonesimulator.zip)"
+          {
+            echo "iOS Emulator $version: a Mac app that runs real iOS in its own window, and \`ios-emulator --headless\` for DeviceLab."
+            echo
+            echo "Open the dmg and drag **iOS Emulator** to Applications. The headless command is inside the app at"
+            echo "\`iOS Emulator.app/Contents/MacOS/ios-emulator\`. A build without Developer ID signing is ad-hoc signed:"
+            echo "open it with right-click > Open the first time."
+            echo
+            echo "sha256 (the \`SHA256SUMS\` asset):"
+            echo
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+          } > "$RUNNER_TEMP/notes.md"
+          files=(dist/*.dmg dist/*.dmg.sha256 dist/*.zip dist/*.zip.sha256 dist/SHA256SUMS)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "iOS Emulator $version" --notes-file "$RUNNER_TEMP/notes.md"
+          fi

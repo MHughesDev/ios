@@ -190,6 +190,48 @@ The Core tests run `RealSimulatorBackend` through the real process runner agains
 `simctl` in a temporary private set and loads the private frameworks on the runner's Xcode. Booting a simulator,
 real frames and real taps are checked by a person on a Mac.
 
+## Releases
+
+A release is a tag `v<version>` (for example `v0.1.0`). The version must equal `EmulatorVersion.current` and the Xcode
+project's `MARKETING_VERSION` (`scripts/check-version.sh` checks both, and the tag). The **Release** workflow
+(`release.yml`) builds everything through `package.yml`; a tag publishes the GitHub release, and a manual dispatch only
+builds, verifies and keeps the files as the `release-files` artifact. Every pull request builds the same files
+(the `package` job in `check.yml`).
+
+| Asset | What |
+| --- | --- |
+| `iOS-Emulator-<version>.dmg` | The app: `iOS Emulator.app` and an Applications link. Universal (arm64 and x86_64), macOS 14 or later. |
+| `iOS-Emulator-<version>.dmg.sha256` | The dmg's checksum line. |
+| `devicelab-ios-runner-<runner version>-iphonesimulator.zip` | The UI runner archive (`runner/VERSION`; the same archive the **Runner release** workflow builds). |
+| `devicelab-ios-runner-<runner version>-iphonesimulator.zip.sha256` | Its checksum line. |
+| `SHA256SUMS` | One line per file above that is not a checksum file (the dmg and the runner zip). |
+
+Checksum files are plain `shasum -a 256` output: `<64 hex digits><two spaces><file name>`, one line per file, file
+names without a directory. Check them with `shasum -a 256 -c SHA256SUMS` (or `sha256sum -c`). DeviceLab's
+`components.json` pins a download as its url plus sha256:
+
+- url: `https://github.com/MHughesDev/ios/releases/download/v<version>/iOS-Emulator-<version>.dmg`
+- sha256: the hex digits in `iOS-Emulator-<version>.dmg.sha256`
+
+**Install paths** (DeviceLab's `emulator-protocol.md`, "Finding the command"). Dragging the app to `/Applications` (or
+`~/Applications`) puts the headless command at `/Applications/iOS Emulator.app/Contents/MacOS/ios-emulator`, which is
+where DeviceLab looks. The app also carries the runner build in `Contents/Resources/Runner`, where the emulator finds it
+(also from the headless command, which has no main bundle of its own).
+
+**Signing.** Optional, and only when the repository secrets exist; without them the dmg is ad-hoc signed and the build
+passes (Gatekeeper asks for right-click > Open the first time). `MACOS_CERTIFICATE` (base64 `.p12` of a Developer ID
+Application certificate), `MACOS_CERTIFICATE_PASSWORD` and `MACOS_SIGN_IDENTITY` sign the app, the headless binary and
+the dmg with the hardened runtime. Add `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD` (an app-specific password)
+to notarise and staple the dmg.
+
+**Build the dmg locally** on a Mac: `runner/scripts/build-release.sh`, then `scripts/package-dmg.sh --runner
+runner/dist/devicelab-ios-runner-<version>-iphonesimulator.zip`, `scripts/verify-dmg.sh dist/iOS-Emulator-<version>.dmg`
+and `scripts/make-checksums.sh`.
+
+**Update check.** App menu > Check for Updates… asks GitHub for the releases list (`UpdateChecker` in Core, tested with a
+fake HTTP source), ignores `runner-v*`, draft and pre-release tags, and says whether a newer `v<version>` exists. The
+notice can open the release page. The app never downloads or installs an update, and checks only when you ask.
+
 ## The UI runner
 
 [`runner/`](runner/README.md) is installed into each simulator and gives DeviceLab the accessibility tree with

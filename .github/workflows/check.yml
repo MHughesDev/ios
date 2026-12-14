@@ -29,6 +29,8 @@ jobs:
           test "$status" -eq 2
       - name: Verify the vendored conformance suite
         run: Core/scripts/fetch-conformance.sh --verify
+      - name: Check the version
+        run: scripts/check-version.sh
   app-macos:
     # The SwiftUI app target (App/IOSEmulator.xcodeproj), with the same Xcode as the runner release. Build only:
     # CI boots no simulator (the real-Mac check is a person's, see README).
@@ -96,3 +98,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s runner/tests
+  package:
+    # Builds the release dmg and its checksums exactly as release.yml does (package.yml), without publishing, so a pull
+    # request shows a dmg is produced and the checksums verify. The files are the `release-files` artifact.
+    uses: ./.github/workflows/package.yml
