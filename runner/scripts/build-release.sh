@@ -50,19 +50,32 @@ ditto "$products/Release-iphonesimulator" "$stage/Release-iphonesimulator"
 rm -rf "$stage/Release-iphonesimulator/"*.swiftmodule "$stage/Release-iphonesimulator/"*.o \
   "$stage/Release-iphonesimulator/PackageFrameworks" 2>/dev/null || true
 
-xcode_version="$(xcodebuild -version | head -1 | awk '{print $2}')"
+# The manifest's protocol and minimum iOS come from the sources, so they cannot drift from what was built: the
+# protocol string the runner answers in hello (GuestProtocol/Sources/GuestProtocol/RPC.swift) and the runner
+# targets' IPHONEOS_DEPLOYMENT_TARGET (one value across the project).
+protocol="$(sed -n 's/^public let guestProtocolVersion = "\(.*\)"$/\1/p' \
+  "$here/GuestProtocol/Sources/GuestProtocol/RPC.swift")"
+min_ios="$(sed -n 's/.*IPHONEOS_DEPLOYMENT_TARGET = \([0-9.]*\);.*/\1/p' \
+  "$here/DeviceLabRunner.xcodeproj/project.pbxproj" | sort -u)"
+if [[ -z "$protocol" || -z "$min_ios" || "$min_ios" == *$'\n'* ]]; then
+  echo "could not read the protocol ('$protocol') or a single deployment target ('$min_ios')" >&2
+  exit 1
+fi
+xcode_version="$(xcodebuild -version | awk 'NR == 1 {print $2}')"
+xcode_build="$(xcodebuild -version | awk '/^Build version/ {print $3}')"
 sdk_version="$(xcrun --sdk iphonesimulator --show-sdk-version)"
 commit="$(git -C "$here" rev-parse HEAD 2>/dev/null || echo unknown)"
 cat > "$stage/manifest.json" <<JSON
 {
   "name": "devicelab-ios-runner",
   "version": "$version",
-  "protocol": "devicelab-guest/1",
+  "protocol": "$protocol",
   "platform": "iphonesimulator",
-  "min_ios": "15.0",
+  "min_ios": "$min_ios",
   "xctestrun": "DeviceLabRunner.xctestrun",
   "test": "RunnerUITests/DeviceLabRunnerTests/testServe",
   "xcode": "$xcode_version",
+  "xcode_build": "$xcode_build",
   "sdk": "$sdk_version",
   "commit": "$commit"
 }

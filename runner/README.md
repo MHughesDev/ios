@@ -27,6 +27,7 @@ opened in Xcode. See [Unverified](#unverified).
 | `RunnerHost/` | A blank SwiftUI app. Xcode needs a target application for a UI-testing bundle. DeviceLab never drives it. |
 | `DeviceLabRunner.xcodeproj` | Hand-written project, one shared scheme `DeviceLabRunner`. Links `GuestProtocol` as a local package. Xcode 15 or later. |
 | `scripts/build-release.sh` | Builds the release archive DeviceLab pins. |
+| `scripts/verify-release.py` | Checks an archive: its `.sha256`, its layout, its manifest and its `.xctestrun`. Tested in `tests/` on any OS. |
 | `scripts/run-local.sh` | Manual smoke test on a Mac against a booted simulator. |
 | `VERSION` | The runner version (`MAJOR.MINOR.PATCH`). It is reported in `hello` and names the archive. |
 
@@ -170,14 +171,72 @@ DeviceLabRunner.xctestrun          # stable name; paths inside are relative to i
 Release-iphonesimulator/
   RunnerUITests-Runner.app         # the test runner (PlugIns/RunnerUITests.xctest inside)
   RunnerHost.app
-manifest.json                      # name, version, protocol, platform, min_ios, xctestrun, test, xcode, sdk, commit
+manifest.json                      # see below
 ```
+
+`manifest.json` describes the build:
+
+| Field | Value |
+| --- | --- |
+| `name` | `devicelab-ios-runner` |
+| `version` | the runner version, also reported in `hello` |
+| `protocol` | `devicelab-guest/1`, read from `guestProtocolVersion` in `GuestProtocol/Sources/GuestProtocol/RPC.swift` |
+| `platform` | `iphonesimulator` |
+| `min_ios` | the lowest iOS simulator runtime it runs on, read from the project's `IPHONEOS_DEPLOYMENT_TARGET` (15.0) |
+| `xctestrun`, `test` | `DeviceLabRunner.xctestrun` and `RunnerUITests/DeviceLabRunnerTests/testServe`, for `xcodebuild` |
+| `xcode`, `xcode_build` | the Xcode that built it, for example `16.4` and `16F6` |
+| `sdk` | the iOS Simulator SDK version it was built against |
+| `commit` | the commit it was built from |
 
 Versions follow semver, with the protocol in mind. A patch release fixes the runner. A minor release adds
 capabilities, which DeviceLab discovers through `hello`. A new protocol version is a major release. Releases are
 tagged `runner-v<version>`, and the zip and its `.sha256` are attached to the GitHub release. DeviceLab pins the url
 and sha256 in the `ios_sim` engine's `components.json` and installs the archive with its `python:` installer hook
 (ADR-0029, decision 5). A runner release reaches users only when DeviceLab bumps that pin.
+
+`scripts/verify-release.py <zip> [--version X.Y.Z]` checks an archive and the `.sha256` beside it: one top-level
+folder named after the zip, the files above, the manifest fields, and a `.xctestrun` that finds the products
+through `__TESTROOT__` rather than absolute build paths.
+
+### Cutting a release
+
+The **Runner release** workflow (`.github/workflows/runner-release.yml`) builds and publishes a release on a
+`macos-15` runner with Xcode 16.4 (`XCODE_VERSION` in the workflow).
+
+1. In a pull request, set `VERSION` to the new version and describe the change. Merge it to `main`.
+2. Tag the merge commit and push the tag: `git tag runner-v<version> <commit> && git push origin runner-v<version>`.
+   Or run the workflow from the Actions tab (**Run workflow**) on `main` with the version; it then creates the tag
+   on that commit when it publishes.
+3. The workflow refuses a version that is not `MAJOR.MINOR.PATCH` or differs from `VERSION`. It then runs
+   `swift test` on `GuestProtocol` and the verifier's tests, runs `scripts/build-release.sh <version>`, checks the
+   archive with `scripts/verify-release.py` and `shasum -a 256 -c`, and smoke-tests it (below).
+4. It creates the GitHub release `runner-v<version>` with the zip and its `.sha256` attached. The release notes and
+   the run's summary show the asset url and the sha256. Re-running the workflow for a version that already has a
+   release replaces its two assets (`gh release upload --clobber`), which changes the sha256: do that only before
+   DeviceLab pins it.
+
+The smoke test boots an iPhone simulator from the runner image's default device set, unpacks the archive, starts it
+the way DeviceLab does (`xcodebuild test-without-building` with the `TEST_RUNNER_` variables), and checks that
+`hello` answers with `devicelab-guest/1` and the release version, that `health` is ok, and that a request without
+the token gets HTTP 401. It is `continue-on-error: true` until it has passed on a hosted runner: a failure leaves a
+warning, is named in the release notes, and keeps the `xcodebuild` log as the `runner-smoke-log` artifact, but does
+not block the release. Read it before DeviceLab pins that archive.
+
+### How DeviceLab pins a release
+
+Each release has two assets, at fixed urls:
+
+```
+https://github.com/MHughesDev/ios/releases/download/runner-v<version>/devicelab-ios-runner-<version>-iphonesimulator.zip
+https://github.com/MHughesDev/ios/releases/download/runner-v<version>/devicelab-ios-runner-<version>-iphonesimulator.zip.sha256
+```
+
+The `.sha256` file is one line, `<sha256>  <file name>`, the output of `shasum -a 256`. DeviceLab's change that bumps
+the pin puts the zip's url and that sha256 in the runner entry of `apps/api/app/engines/ios_sim/components.json`
+(for the `macos-*` platforms), next to its `python:` installer hook, and sets the entry's `version`. DeviceLab's
+component installer checks the sha256 of what it downloads. The runner entry and its hook belong to DeviceLab (plan
+item DL-13); this repository only publishes the archive. Before bumping, check that the manifest's `protocol` is the
+one DeviceLab speaks and that its `min_ios` and `xcode` suit DeviceLab's pinned Xcode.
 
 ## Development
 
@@ -202,6 +261,12 @@ The runner needs no signing team. Simulator builds are ad hoc signed (`CODE_SIGN
 ## Unverified
 
 None of the following has run. It needs a Mac with Xcode:
+
+- The Runner release workflow has never run (GitHub Actions is unavailable on this account). It passes
+  `actionlint`, and `build-release.sh` and `verify-release.py` have run together on Linux with stand-ins for
+  `xcodebuild`, `xcrun` and `ditto`, but nothing about the real build, the Xcode path on `macos-15`, the smoke test
+  or the release upload has been seen. The verifier's assumptions about the real `.xctestrun` (it refers to
+  `__TESTROOT__` and has no `/Users/` or `DerivedData` paths) are unconfirmed.
 
 - The Xcode project opens and builds, the local package links, and `build-for-testing` produces the archive layout
   described above.
