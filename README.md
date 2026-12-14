@@ -105,6 +105,9 @@ Every request is checked against the vendored `controls.schema.json` before the 
 `ControlSchemas` mirrors it by hand and a test runs both over the same requests. A control on a device that is not
 `running` is `invalid_state`.
 
+Only one control runs at a time in the window (the others wait until it answers), and every control needs a `running` device: a
+quarantined one (its UI runner failed) still takes input but not the extended controls over `devicelab-emu/1`.
+
 In the window the controls act on the device selected in the bar at the top (the running devices, read from the same
 device records the phone window writes), and the last result or error shows at the bottom.
 
