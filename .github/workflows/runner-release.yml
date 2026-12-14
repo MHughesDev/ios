@@ -1,6 +1,6 @@
 name: Runner release
-# Builds the iOS UI runner's simulator archive and attaches it to a GitHub release, for DeviceLab to pin in the
-# ios_sim engine's components.json (url + sha256; DeviceLab ADR-0029, decision 5). See runner/README.md,
+# Builds the iOS UI runner's simulator archive and attaches it to a GitHub release. The iOS Emulator carries the runner
+# itself (the app release bundles it, package.yml; DeviceLab ADR-0030). See runner/README.md,
 # "Cutting a release". Push a tag runner-v<version>, or dispatch with the version: the workflow then creates the
 # tag on the dispatched commit. The version must equal runner/VERSION.
 on:
@@ -83,7 +83,7 @@ jobs:
       # Smoke test, continue-on-error until it has passed on a hosted runner: boots a simulator from the image's
       # default device set, starts the unpacked archive the way DeviceLab does (xcodebuild test-without-building
       # with TEST_RUNNER_ variables) and calls hello and health with the token. A failure here does not block the
-      # release; read its log before DeviceLab pins the archive.
+      # release; read its log before an app release bundles the archive.
       - name: Smoke test the archive on a simulator
         id: smoke
         continue-on-error: true
@@ -136,7 +136,7 @@ jobs:
           [[ "$code" == 401 ]] || { echo "::error::a request without the token got HTTP $code, not 401"; exit 1; }
       - name: Report the smoke test
         if: steps.smoke.outcome == 'failure'
-        run: echo "::warning::The simulator smoke test failed (continue-on-error). Check its log before pinning."
+        run: echo "::warning::The simulator smoke test failed (continue-on-error). Check its log before an app release bundles it."
       - name: Publish the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -152,7 +152,7 @@ jobs:
           {
             echo "iOS UI runner $VERSION (\`devicelab-guest/1\`), simulator build."
             echo
-            echo "DeviceLab pins it in the ios_sim engine's components.json:"
+            echo "The iOS Emulator app release bundles this archive. Its asset:"
             echo
             echo "- url: \`$url\`"
             echo "- sha256: \`$sha\`"
