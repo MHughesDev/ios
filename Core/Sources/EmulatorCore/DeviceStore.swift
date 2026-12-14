@@ -64,9 +64,30 @@ public struct DeviceStore: Sendable {
     }
 
     public func remove(id: UUID) throws {
-        let url = file(for: id)
-        if FileManager.default.fileExists(atPath: url.path) {
+        for url in [file(for: id), tokenFile(for: id)] where FileManager.default.fileExists(atPath: url.path) {
             try FileManager.default.removeItem(at: url)
         }
+    }
+
+    // MARK: The guest token
+
+    private func tokenFile(for id: UUID) -> URL {
+        directory.appendingPathComponent("\(id.uuidString.lowercased()).guest-token")
+    }
+
+    /// Keeps the device's guest token (`devicelab-emu/1`, "The guest token") apart from its record, in a file only the
+    /// user can read. It is never part of a record, a result, an event or a log line.
+    public func saveGuestToken(_ token: String, id: UUID) throws {
+        try FileManager.default.createDirectory(
+            at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let url = tokenFile(for: id)
+        try? FileManager.default.removeItem(at: url)
+        guard FileManager.default.createFile(atPath: url.path, contents: Data(token.utf8), attributes: [.posixPermissions: 0o600])
+        else { throw CocoaError(.fileWriteUnknown) }
+    }
+
+    public func guestToken(id: UUID) -> String? {
+        guard let data = try? Data(contentsOf: tokenFile(for: id)) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 }

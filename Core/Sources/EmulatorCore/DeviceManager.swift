@@ -12,12 +12,48 @@ public enum DeviceManagerError: Error, Equatable, CustomStringConvertible {
     }
 }
 
+/// A change a client may want to hear about: the lifecycle moved a device, or a long operation made progress.
+public enum ManagerEvent: Sendable {
+    /// `record.state` is the new state; `previous` is nil for a device that was just made (`creating`).
+    case state(record: DeviceRecord, previous: DeviceState?, reason: String?)
+    case progress(record: DeviceRecord, stage: String, fraction: Double?, message: String?)
+}
+
+/// Where a long operation (`beginStart`, ...) goes on after its first step. A stop, reset or delete that comes in
+/// meanwhile makes the operation stale: it then ends quietly and leaves the device to the newer one.
+public struct Operation: Sendable, Equatable {
+    public let id: UUID
+    fileprivate let epoch: Int
+    /// For a reset: the device was booted when the reset began.
+    public let wasAlive: Bool
+}
+
 /// The core both clients use: the window and headless mode create, start, stop, reset and delete devices only
 /// through this type. It applies the lifecycle, keeps the records and calls the backend.
+///
+/// Each long operation comes in two halves so a client can answer first and follow with events (`devicelab-emu/1`):
+/// `beginX` takes the first lifecycle step and returns at once, `continueX` does the work and takes the last step.
+/// `start`, `stop`, `reset` and `create` are both halves in a row.
 public actor DeviceManager {
     public let store: DeviceStore
     private let backend: any SimulatorBackend
     private let readinessPolicy: ReadinessPolicy
+    private var observer: (@Sendable (ManagerEvent) -> Void)?
+    private var epochs: [UUID: Int] = [:]
+
+    /// Calls `observer` for every state change, inside the manager: it must return quickly and never call back in.
+    public func setObserver(_ observer: (@Sendable (ManagerEvent) -> Void)?) {
+        self.observer = observer
+    }
+
+    /// A new operation on the device makes every earlier one stale.
+    private func supersede(_ id: UUID) -> Int {
+        let next = (epochs[id] ?? 0) + 1
+        epochs[id] = next
+        return next
+    }
+
+    private func isCurrent(_ op: Operation) -> Bool { epochs[op.id] == op.epoch }
 
     public init(store: DeviceStore, backend: any SimulatorBackend, readiness: ReadinessPolicy = .default) {
         self.store = store
@@ -38,15 +74,46 @@ public actor DeviceManager {
         return record
     }
 
+    /// Devices `devicelab-emu/1` made, oldest first. Devices made in the window are not DeviceLab's.
+    public func controlDevices() throws -> [DeviceRecord] {
+        try store.list().filter { $0.control != nil }
+    }
+
+    /// The device DeviceLab knows by `deviceID`, if there is one.
+    public func device(deviceID: String) throws -> DeviceRecord? {
+        try controlDevices().first { $0.control?.deviceID == deviceID }
+    }
+
     /// Creates a record in `creating`, makes the simulator and leaves the device `stopped`, or `error` if the
     /// backend failed.
     @discardableResult
-    public func create(name: String, spec: DeviceSpec) async throws -> DeviceRecord {
+    public func create(
+        name: String, spec: DeviceSpec, control: ControlInfo? = nil, guestToken: String? = nil
+    ) async throws -> DeviceRecord {
+        let begun = try beginCreate(name: name, spec: spec, control: control, guestToken: guestToken)
+        return try await continueCreate(begun.id)
+    }
+
+    /// The first half of `create`: the record in `creating`, with its guest token kept apart.
+    public func beginCreate(
+        name: String, spec: DeviceSpec, control: ControlInfo? = nil, guestToken: String? = nil
+    ) throws -> DeviceRecord {
         try spec.validate()
-        var record = DeviceRecord(name: name, spec: spec)
+        let record = DeviceRecord(name: name, spec: spec, control: control)
         try store.save(record)
+        if let guestToken { try store.saveGuestToken(guestToken, id: record.id) }
+        observer?(.state(record: record, previous: nil, reason: nil))
+        return record
+    }
+
+    /// The second half: the simulator is made and the device is `stopped`, or `error`.
+    @discardableResult
+    public func continueCreate(_ id: UUID) async throws -> DeviceRecord {
+        var record = try device(id)
+        guard record.state == .creating else { return record }
+        observer?(.progress(record: record, stage: "create", fraction: nil, message: "Creating the simulator."))
         do {
-            record.simulatorUDID = try await backend.create(name: name, spec: spec)
+            record.simulatorUDID = try await backend.create(name: record.name, spec: record.spec)
             return try apply(.created, to: &record)
         } catch let error as BackendError {
             return try failed(&record, error)
@@ -55,28 +122,66 @@ public actor DeviceManager {
 
     @discardableResult
     public func start(_ id: UUID) async throws -> DeviceRecord {
+        let op = try beginStart(id)
+        return try await continueStart(op)
+    }
+
+    public func beginStart(_ id: UUID) throws -> Operation {
         var record = try device(id)
         try apply(.start, to: &record)
+        return Operation(id: id, epoch: supersede(id), wasAlive: false)
+    }
+
+    /// Boots the simulator and waits until the device is ready. Returns the device as it is then; when a stop, a reset
+    /// or a delete overtook the start, it changes nothing and returns the device as that left it.
+    @discardableResult
+    public func continueStart(_ op: Operation) async throws -> DeviceRecord {
+        var record = try device(op.id)
+        guard isCurrent(op) else { return record }
         do {
             let udid = try udid(record)
-            try await backend.boot(udid: udid)
-            let readiness = try await waitUntilReady(udid)
+            try await backend.boot(udid: udid, guestToken: store.guestToken(id: op.id))
+            guard isCurrent(op) else { return try await overtaken(op, udid: udid) }
+            let readiness = try await waitUntilReady(udid, op: op)
+            guard isCurrent(op) else { return try await overtaken(op, udid: udid) }
             try apply(.started, to: &record)
             if !readiness.isReady { try quarantine(&record, readiness, event: .quarantine) }
             return record
         } catch let error as BackendError {
+            guard isCurrent(op) else { return try device(op.id) }
             return try failed(&record, error)
         }
     }
 
+    /// The simulator may have booted after the stop that overtook the start asked it to shut down: ask again.
+    private func overtaken(_ op: Operation, udid: String) async throws -> DeviceRecord {
+        if let record = try? device(op.id), record.state == .stopping || record.state == .stopped {
+            try? await backend.shutdown(udid: udid)
+        }
+        return try device(op.id)
+    }
+
     @discardableResult
     public func stop(_ id: UUID) async throws -> DeviceRecord {
+        let op = try beginStop(id)
+        return try await continueStop(op)
+    }
+
+    public func beginStop(_ id: UUID) throws -> Operation {
         var record = try device(id)
         try apply(.stop, to: &record)
+        return Operation(id: id, epoch: supersede(id), wasAlive: false)
+    }
+
+    @discardableResult
+    public func continueStop(_ op: Operation) async throws -> DeviceRecord {
+        var record = try device(op.id)
         do {
             try await backend.shutdown(udid: try udid(record))
+            guard isCurrent(op), record.state == .stopping else { return try device(op.id) }
             return try apply(.stopped, to: &record)
         } catch let error as BackendError {
+            guard isCurrent(op) else { return try device(op.id) }
             return try failed(&record, error)
         }
     }
@@ -84,22 +189,34 @@ public actor DeviceManager {
     /// Erases the simulator. A device that was booted is booted again; otherwise it stays stopped.
     @discardableResult
     public func reset(_ id: UUID) async throws -> DeviceRecord {
+        let op = try beginReset(id)
+        return try await continueReset(op)
+    }
+
+    public func beginReset(_ id: UUID) throws -> Operation {
         var record = try device(id)
         let wasAlive = record.state.isAlive
         try apply(.reset, to: &record)
+        return Operation(id: id, epoch: supersede(id), wasAlive: wasAlive)
+    }
+
+    @discardableResult
+    public func continueReset(_ op: Operation) async throws -> DeviceRecord {
+        var record = try device(op.id)
         do {
             let udid = try udid(record)
-            if wasAlive { try await backend.shutdown(udid: udid) }
+            if op.wasAlive { try await backend.shutdown(udid: udid) }
             try await backend.erase(udid: udid)
-            if wasAlive {
-                try await backend.boot(udid: udid)
-                let readiness = try await waitUntilReady(udid)
+            if op.wasAlive {
+                try await backend.boot(udid: udid, guestToken: store.guestToken(id: op.id))
+                let readiness = try await waitUntilReady(udid, op: op)
                 if !readiness.isReady { try quarantine(&record, readiness, event: .resetFailed) }
                 else { try apply(.resetRunning, to: &record) }
                 return record
             }
             return try apply(.resetStopped, to: &record)
         } catch let error as BackendError {
+            guard isCurrent(op) else { return try device(op.id) }
             return try failed(&record, error)
         }
     }
@@ -108,6 +225,7 @@ public actor DeviceManager {
     public func delete(_ id: UUID) async throws {
         var record = try device(id)
         try apply(.delete, to: &record)
+        _ = supersede(id)
         if let udid = record.simulatorUDID {
             do {
                 if record.state.isAlive { try? await backend.shutdown(udid: udid) }
@@ -137,6 +255,10 @@ public actor DeviceManager {
         try await backend.button(udid: try usableUDID(id), button: button, down: down)
     }
 
+    public func pasteboard(_ id: UUID, text: String) async throws {
+        try await backend.pasteboard(udid: try usableUDID(id), text: text)
+    }
+
     public func install(app: URL, on id: UUID) async throws {
         try await backend.install(app: app, udid: try usableUDID(id))
     }
@@ -163,13 +285,14 @@ public actor DeviceManager {
 
     /// Polls until the device is ready or `readinessPolicy.timeout` passes. Returns the last reading; throws when
     /// SpringBoard never came up (the screen and input would not work).
-    private func waitUntilReady(_ udid: String) async throws -> Readiness {
+    private func waitUntilReady(_ udid: String, op: Operation) async throws -> Readiness {
         let deadline = Date().addingTimeInterval(readinessPolicy.timeout)
         var last = try await backend.readiness(udid: udid)
-        while !last.isReady && Date() < deadline {
+        while !last.isReady && Date() < deadline && isCurrent(op) {
             try await Task.sleep(nanoseconds: UInt64(max(readinessPolicy.pollInterval, 0.001) * 1_000_000_000))
             last = try await backend.readiness(udid: udid)
         }
+        if !isCurrent(op) { return last }
         if !last.isUsable {
             throw BackendError.failed("timed out waiting for SpringBoard: \(last.detail ?? last.summary)")
         }
@@ -190,6 +313,7 @@ public actor DeviceManager {
 
     @discardableResult
     private func apply(_ event: DeviceEvent, to record: inout DeviceRecord) throws -> DeviceRecord {
+        let previous = record.state
         do {
             record.state = try DeviceLifecycle.next(from: record.state, on: event)
         } catch let error as TransitionError {
@@ -197,13 +321,16 @@ public actor DeviceManager {
         }
         if record.state != .error { record.lastError = nil }
         try store.save(record)
+        observer?(.state(record: record, previous: previous, reason: nil))
         return record
     }
 
     private func failed(_ record: inout DeviceRecord, _ error: BackendError) throws -> DeviceRecord {
-        try apply(.fail, to: &record)
+        let previous = record.state
+        record.state = try DeviceLifecycle.next(from: record.state, on: .fail)
         record.lastError = error.description
         try store.save(record)
+        observer?(.state(record: record, previous: previous, reason: error.description))
         return record
     }
 }
