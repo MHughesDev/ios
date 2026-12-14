@@ -173,12 +173,12 @@ struct FramelessWindow: NSViewRepresentable {
             window.hasShadow = false  // the skin and the toolbar draw their own
             window.isMovableByWindowBackground = true
             window.level = (controller?.alwaysOnTop ?? false) ? .floating : .normal
-            controller?.backingScale = window.backingScaleFactor
+            controller?.backingScale = Double(window.backingScaleFactor)
             observer = NotificationCenter.default.addObserver(
                 forName: NSWindow.didChangeBackingPropertiesNotification, object: window, queue: .main
             ) { [weak self, weak window] _ in
                 guard let window else { return }
-                MainActor.assumeIsolated { self?.controller?.backingScale = window.backingScaleFactor }
+                MainActor.assumeIsolated { self?.controller?.backingScale = Double(window.backingScaleFactor) }
             }
         }
 

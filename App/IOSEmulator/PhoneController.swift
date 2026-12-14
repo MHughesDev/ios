@@ -27,7 +27,7 @@ final class PhoneController: ObservableObject {
     /// A short message under the toolbar (a saved screenshot, a control the backend cannot do yet).
     @Published private(set) var notice: String?
     /// The screen of the Mac the window is on: 1, 2 or 3.
-    @Published var backingScale: Double = NSScreen.main?.backingScaleFactor ?? 2
+    @Published var backingScale: Double = Double(NSScreen.main?.backingScaleFactor ?? 2)
     /// Draw a made-up home screen instead of frames (offscreen screenshots and previews).
     let demo: Bool
 

@@ -7,7 +7,7 @@ import SwiftUI
 /// uploads the pictures as an artifact, because nobody can look at the app on a runner.
 @MainActor
 enum ScreenshotRun {
-    static func directory(arguments: [String]) -> URL? {
+    nonisolated static func directory(arguments: [String]) -> URL? {
         guard let i = arguments.firstIndex(of: "--render-screenshots"), arguments.indices.contains(i + 1) else { return nil }
         return URL(fileURLWithPath: arguments[i + 1], isDirectory: true)
     }
