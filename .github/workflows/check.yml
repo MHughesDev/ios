@@ -56,6 +56,23 @@ jobs:
           xcodebuild build -project App/IOSEmulator.xcodeproj -scheme IOSEmulator -configuration Debug \
             -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/DerivedData" CODE_SIGNING_ALLOWED=NO
           test -x "$RUNNER_TEMP/DerivedData/Build/Products/Debug/iOS Emulator.app/Contents/MacOS/iOS Emulator"
+      - name: Render the phone window offscreen
+        # `--render-screenshots` draws the window (all skins, scales and a landscape turn) with SwiftUI's ImageRenderer,
+        # writes PNGs and exits. No simulator boots. The pictures are the PR's screenshots.
+        run: |
+          "$RUNNER_TEMP/DerivedData/Build/Products/Debug/iOS Emulator.app/Contents/MacOS/iOS Emulator" \
+            --render-screenshots "$RUNNER_TEMP/screenshots"
+          ls -l "$RUNNER_TEMP/screenshots"
+          test "$(ls "$RUNNER_TEMP/screenshots"/*.png | wc -l)" -ge 12
+          { echo "### Phone window screenshots"; for f in "$RUNNER_TEMP/screenshots"/*.png; do echo "- \`$(basename "$f")\`"; done; \
+            echo "Download the \`phone-window-screenshots\` artifact to see them."; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the screenshots
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: phone-window-screenshots
+          path: ${{ runner.temp }}/screenshots/*.png
+          if-no-files-found: warn
   runner-protocol:
     # The iOS UI runner's protocol core (runner/GuestProtocol): Foundation only, so it is tested on Linux.
     runs-on: ubuntu-24.04

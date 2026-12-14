@@ -11,17 +11,35 @@ device manager. It drives Apple's iOS Simulator headless through CoreSimulator a
   same core without a window. DeviceLab uses it as its iOS option and shows the screen in its own UI
   ([ADR-0030](https://github.com/MHughesDev/device_lab/blob/master/docs/adr/0030-apple-emulators-as-standalone-products.md)).
 
-**Status: skeleton (IOS-E1).** The windows are placeholders, the toolbar buttons do nothing yet and no simulator
-boots: the core has a stub backend only. The app target has not been run by hand; CI builds it on macOS. The work
-ahead is DeviceLab's [Apple emulators plan](https://github.com/MHughesDev/device_lab/blob/master/docs/roadmap/apple-emulators-plan.md),
-items IOS-E2 to IOS-E7.
+**Status: the phone window works against the core (IOS-E4); nobody has run it on a Mac yet.** The window is a frameless
+phone you can drag, with per-model skins, a live screen from `DeviceManager.frame`, 50/75/100% and pixel-accurate
+scales, an animated rotation, the side toolbar and mouse, trackpad and keyboard input. CI builds the app on macOS and
+renders the window offscreen to PNGs (the `phone-window-screenshots` artifact). Extended Controls (IOS-E5) and the
+device manager (IOS-E6) are still placeholders. The work ahead is DeviceLab's
+[Apple emulators plan](https://github.com/MHughesDev/device_lab/blob/master/docs/roadmap/apple-emulators-plan.md).
+
+## The phone window
+
+| Part | How |
+| --- | --- |
+| Window | Frameless and transparent, dragged by the bezel. The pin button (or Device > Always on Top) floats it above other windows. |
+| Skins | Original shapes drawn in SwiftUI, never Apple's images: home button (iPhone SE), notch, Dynamic Island, and tablets with or without a home button. `SkinCatalog` picks one from the model's name; sizes are DeviceLab's DL-15 profiles (`DisplayCatalog`), and the first frame's real size wins. |
+| Screen | `DeviceManager.frame` polled at about 20 frames a second (`FramePacer`, backing off while the device boots), asked at the window's pixel width, drawn unsmoothed when pixel-accurate. |
+| Scale | 50%, 75%, 100% of the device's point size, or pixel-accurate (one simulator pixel on one Mac pixel). |
+| Rotation | The skin and picture turn with an animation and the window resizes. **Backend gap:** the simulator itself stays portrait, because the bridge has no orientation call yet (IOS-E5 or Core); touches are mapped back to the portrait screen. |
+| Toolbar | Rotate, home, lock, volume up and down, screenshot (saves the full-size PNG), scale, always on top, Extended Controls. **Shake** says it is unsupported: the bridge sends no motion events (gap). |
+| Input | Mouse to touch (down, move, up as 0 to 1 fractions, clamped), trackpad and wheel scrolling as a one-finger drag with flick momentum, the hardware keyboard to USB HID usages (Command shortcuts stay with the Mac). **Gap:** pinch and two-finger gestures need a multi-touch call the bridge does not have. |
+
+The geometry, scale maths, touch mapping, key map and frame pacing are pure Swift in `Core/Sources/EmulatorCore/Phone`
+and tested on Linux (`PhoneWindowTests`, including golden layout snapshots). The views are in `App/IOSEmulator`.
+`iOS Emulator --render-screenshots <dir>` draws them offscreen with a made-up home screen.
 
 ## Layout
 
 | Path | What |
 | --- | --- |
 | `Core/` | Swift package, the emulator's one core. `EmulatorCore`: the device spec (model, iOS runtime, display and scale, a resources note), the lifecycle in DeviceLab's words, device records on disk, the `SimulatorBackend` protocol with a stub, and `DeviceManager`, which the window and headless mode both go through. Also the `ios-emulator` executable. The pure logic is Foundation only and is tested on Linux. |
-| `App/` | `IOSEmulator.xcodeproj`, the SwiftUI macOS app (macOS 14 or later, Xcode 16). It links `EmulatorCore` as a local package. Windows: the frameless phone with its side toolbar, and Extended Controls. |
+| `App/` | `IOSEmulator.xcodeproj`, the SwiftUI macOS app (macOS 14 or later, Xcode 16). It links `EmulatorCore` as a local package. Windows: the phone with its side toolbar, and Extended Controls. |
 | `runner/` | The iOS UI runner: one long-running XCUITest inside each simulator that serves DeviceLab's guest protocol, `devicelab-guest/1`. See [runner/README.md](runner/README.md). |
 
 ## Building

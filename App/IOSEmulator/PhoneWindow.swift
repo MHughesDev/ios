@@ -2,86 +2,121 @@ import AppKit
 import EmulatorCore
 import SwiftUI
 
-/// The phone window: the device skin and, beside it, the floating side toolbar, on a transparent, frameless window
-/// that is dragged by its background (the bezel).
+/// The phone window: the device skin with the live screen and, beside it, the floating side toolbar, on a
+/// transparent, frameless window that is dragged by its background (the bezel).
 struct PhoneWindow: View {
+    @EnvironmentObject private var controller: PhoneController
+
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            PhoneSkin()
-            SideToolbar()
-        }
-        .padding(20)
-        .background(FramelessWindow())
+        PhoneContent(controller: controller, interactive: true)
+            .background(FramelessWindow(controller: controller))
+            .task { await controller.boot() }
     }
 }
 
-/// A placeholder device skin: a rounded bezel, the screen and a Dynamic Island. Per-model skins are IOS-E4.
-struct PhoneSkin: View {
-    @EnvironmentObject private var model: EmulatorModel
-
-    /// The window shows the screen at this fraction of its size in points.
-    private let zoom = 0.75
-    private let bezel = 14.0
+/// The phone and its toolbar. `interactive: false` leaves out the views that wrap AppKit (input, window setup) so
+/// `ImageRenderer` can draw it offscreen for the CI screenshots.
+struct PhoneContent: View {
+    @ObservedObject var controller: PhoneController
+    let interactive: Bool
 
     var body: some View {
-        let width = model.spec.display.widthPoints * zoom
-        let height = model.spec.display.heightPoints * zoom
-        ZStack {
-            RoundedRectangle(cornerRadius: 58 * zoom + bezel, style: .continuous)
-                .fill(Color.black)
-                .frame(width: width + bezel * 2, height: height + bezel * 2)
-                .shadow(color: .black.opacity(0.35), radius: 16, y: 6)
-            RoundedRectangle(cornerRadius: 58 * zoom, style: .continuous)
-                .fill(LinearGradient(colors: [Color(white: 0.16), Color(white: 0.08)], startPoint: .top, endPoint: .bottom))
-                .frame(width: width, height: height)
-                .overlay(screenPlaceholder)
-            Capsule()
-                .fill(Color.black)
-                .frame(width: 126 * zoom, height: 37 * zoom)
-                .offset(y: -height / 2 + 11 * zoom + 18 * zoom)
+        HStack(alignment: .center, spacing: 8) {
+            PhoneStage(controller: controller, interactive: interactive)
+            SideToolbar(controller: controller, interactive: interactive)
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(model.spec.model.name) screen")
-    }
-
-    private var screenPlaceholder: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "iphone")
-                .font(.system(size: 34, weight: .light))
-            Text(model.spec.model.name)
-                .font(.headline)
-            Text("\(model.spec.runtime.displayName) · \(model.state.rawValue)")
-                .font(.subheadline)
-            Text("No simulator yet")
-                .font(.caption)
-                .padding(.top, 4)
+        .padding(.trailing, PhoneLayout.shadowMargin)
+        .overlay(alignment: .bottom) {
+            if let notice = controller.notice {
+                Text(notice)
+                    .font(.caption)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(.black.opacity(0.8), in: Capsule())
+                    .foregroundStyle(.white)
+                    .padding(.bottom, 6)
+                    .transition(.opacity)
+            }
         }
-        .foregroundStyle(.white.opacity(0.75))
+        .animation(.easeInOut(duration: 0.2), value: controller.notice)
     }
 }
 
-/// The floating side toolbar, like the Android Emulator's: window buttons, the hardware controls and the way into
-/// Extended Controls. The hardware buttons do nothing yet (IOS-E4).
+/// The skin turned to the current orientation, with the input layer over the screen.
+struct PhoneStage: View {
+    @ObservedObject var controller: PhoneController
+    let interactive: Bool
+
+    var body: some View {
+        let layout = controller.layout
+        let upright = controller.portraitLayout
+        ZStack(alignment: .topLeading) {
+            PhoneSkinView(layout: upright, fill: fill)
+                .frame(width: upright.bodySize.width, height: upright.bodySize.height)
+                .rotationEffect(.degrees(controller.angle))
+                .frame(width: layout.bodySize.width, height: layout.bodySize.height)
+            if interactive {
+                ScreenInput(controller: controller)
+                    .frame(width: layout.screenSize.width, height: layout.screenSize.height)
+                    .offset(x: layout.screenOrigin.x, y: layout.screenOrigin.y)
+            }
+        }
+        .frame(width: layout.bodySize.width, height: layout.bodySize.height)
+        .padding(PhoneLayout.shadowMargin)
+        .accessibilityLabel("\(controller.model.name) screen")
+    }
+
+    private var fill: ScreenFill {
+        if controller.demo { return .demo(name: controller.model.name) }
+        if let image = controller.screenImage { return .frame(image) }
+        return .status(controller.status)
+    }
+}
+
+/// The floating side toolbar, like the Android Emulator's: window buttons, always on top, scale, the hardware
+/// controls and the way into Extended Controls.
 struct SideToolbar: View {
-    @EnvironmentObject private var model: EmulatorModel
+    @ObservedObject var controller: PhoneController
+    let interactive: Bool
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(spacing: 4) {
             ToolbarButton(title: "Close", symbol: "xmark") { NSApp.terminate(nil) }
             ToolbarButton(title: "Minimize", symbol: "minus") { NSApp.keyWindow?.miniaturize(nil) }
+            ToolbarButton(
+                title: controller.alwaysOnTop ? "Always on top: on" : "Always on top: off",
+                symbol: controller.alwaysOnTop ? "pin.fill" : "pin"
+            ) { controller.alwaysOnTop.toggle() }
+            Menu {
+                ForEach(ScaleOption.allCases, id: \.self) { option in
+                    Button {
+                        controller.setScale(option)
+                    } label: {
+                        if controller.scale == option { Label(option.rawValue, systemImage: "checkmark") } else { Text(option.rawValue) }
+                    }
+                }
+            } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(width: 30, height: 30)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Scale: \(controller.scale.rawValue)")
+            .accessibilityLabel("Scale")
             Divider().frame(width: 24).padding(.vertical, 4)
             ForEach(DeviceControl.allCases, id: \.self) { control in
-                ToolbarButton(title: control.title, symbol: control.symbol) { model.perform(control) }
+                ToolbarButton(title: control.title, symbol: control.symbol) { controller.perform(control) }
             }
             Divider().frame(width: 24).padding(.vertical, 4)
             ToolbarButton(title: "Extended Controls", symbol: "ellipsis") {
-                openWindow(id: WindowID.extendedControls)
+                if interactive { openWindow(id: WindowID.extendedControls) }
             }
         }
         .padding(.vertical, 8)
         .padding(.horizontal, 4)
-        .background(.regularMaterial, in: Capsule())
+        .background(Color(nsColor: .windowBackgroundColor).opacity(0.92), in: Capsule())
         .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
     }
 }
@@ -105,12 +140,25 @@ private struct ToolbarButton: View {
 }
 
 /// Makes the hosting NSWindow frameless: no title bar or traffic lights, a clear background so only the phone and
-/// the toolbar show, and dragging anywhere on the background moves the window.
+/// the toolbar show, and dragging anywhere on the background moves the window. It also applies "always on top" and
+/// reports the display's backing scale (for pixel-accurate).
 struct FramelessWindow: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { WindowConfiguringView() }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+    let controller: PhoneController
 
-    private final class WindowConfiguringView: NSView {
+    func makeNSView(context: Context) -> WindowConfiguringView {
+        let view = WindowConfiguringView()
+        view.controller = controller
+        return view
+    }
+
+    func updateNSView(_ view: WindowConfiguringView, context: Context) {
+        view.window?.level = controller.alwaysOnTop ? .floating : .normal
+    }
+
+    final class WindowConfiguringView: NSView {
+        weak var controller: PhoneController?
+        private var observer: NSObjectProtocol?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard let window else { return }
@@ -124,6 +172,18 @@ struct FramelessWindow: NSViewRepresentable {
             window.backgroundColor = .clear
             window.hasShadow = false  // the skin and the toolbar draw their own
             window.isMovableByWindowBackground = true
+            window.level = (controller?.alwaysOnTop ?? false) ? .floating : .normal
+            controller?.backingScale = Double(window.backingScaleFactor)
+            observer = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeBackingPropertiesNotification, object: window, queue: .main
+            ) { [weak self, weak window] _ in
+                guard let window else { return }
+                MainActor.assumeIsolated { self?.controller?.backingScale = Double(window.backingScaleFactor) }
+            }
+        }
+
+        deinit {
+            if let observer { NotificationCenter.default.removeObserver(observer) }
         }
     }
 }
