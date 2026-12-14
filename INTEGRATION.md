@@ -2,9 +2,9 @@
 
 ## Supported today
 
-The public dependency direction is [ios](https://github.com/MHughesDev/ios) → [mac](https://github.com/MHughesDev/mac). Mobile pins a reviewed Mac commit in the `mac` gitlink. Mac never requires an iOS checkout to build. Both clients run their build from their own repository root. The browser package contains the generated HTML, reviewed shared and client assets, license and notices. The [package check](tests/mobile/check.py) compares the build to its source files and rejects unexpected entries. Python adapters and Xcode files stay outside the distributed site.
+The public dependency direction is [ios](https://github.com/MHughesDev/ios) → [mac](https://github.com/MHughesDev/mac). Mobile pins a reviewed Mac commit in the `mac` gitlink. Mac never requires an iOS checkout to build. Both clients run their build from their own repository root. The browser package contains the generated HTML, reviewed shared and client assets, license and notices. The [package check](tests/mobile/check.py) compares the build to its source files and rejects unexpected entries. Python test helpers stay outside the distributed site.
 
-The client supplies a nonempty profiles array for one family and version comparison helpers. Each profile includes a stable id, family, integer major version, name and features text. Current clients initialize new users from the last listed profile. Keep historical IDs and explicitly test ordering. Mac provides `orbit.host.developer_dir()`, `run(*argv, timeout=30)` and `HostError`. Host tools run locally and never ship inside the static site.
+The client supplies a nonempty profiles array for one family and version comparison helpers. Each profile includes a stable id, family, integer major version, name and features text. Current clients initialize new users from the last listed profile. Keep historical IDs and explicitly test ordering.
 
 ## Change sequence
 
@@ -17,12 +17,8 @@ The client supplies a nonempty profiles array for one family and version compari
 
 Mac’s builder accepts optional client.js and client.css from the client root. Load shared styles first, client styles second, then the profile catalog, shell and client script. Expose a versioned `Orbit.mountClient` registration point with read-only workspace snapshots, change subscription with cleanup and explicit commands for opening tools, returning home and switching workspaces. Route writes through the store. Keep these trusted, reviewed modules in the build. Do not execute downloaded extensions. Missing optional modules use the baseline UI. Reject unsupported contract majors before loading client state.
 
-## Proposed M3 automation contract
+## Automation and native devices
 
-Start with inherited local process pipes and a versioned request/reply protocol. No network service or browser URL token. External managers negotiate capabilities. Session IDs are opaque and distinct from OS device IDs. Requests carry a unique request ID, protocol major, session, operation and bounded payload. Replies echo the request ID with a result or a typed error. Reject malformed input and repeated mutations. Return unsupported for undeclared capabilities.
-
-Offer list, describe, observe, input, pause, take over, release and stop only after the corresponding feature passes isolation tests. A trusted human controls grants, scope, expiry, takeover and global pause. Check permission again at dispatch, drop queued input on takeover and keep control with the person until explicit release. Never resume after a crash without consent. Log event type, session and outcome only. Exclude input text, contents, screenshots and credentials. Capability negotiation does not confer permission.
-
-Keep the native adapter in this repository. The real Simulator picker currently runs separately from the browser. Bind a confirmed target to one session, expire it if the runtime or UDID changes and do not expose general host commands.
+The proposed M3 automation contract and the native Simulator adapter moved to [DeviceLab](https://github.com/MHughesDev/device_lab) under [ADR-0029](https://github.com/MHughesDev/device_lab/blob/master/docs/adr/0029-apple-guest-layers-and-repo-boundaries.md). DeviceLab owns devices, agent access and the guest protocol (`docs/api/guest-protocol.md` in DeviceLab). This repository consumes no host interfaces from the mac submodule.
 
 CI adds LICENSE and any NOTICE to each distributed static bundle. Preserve these files when repackaging.

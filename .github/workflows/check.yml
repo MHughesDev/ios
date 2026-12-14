@@ -40,7 +40,7 @@ jobs:
           path: dist
   deploy:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: [browser, simulator]
+    needs: [browser]
     environment: github-pages
     permissions:
       pages: write
@@ -48,14 +48,3 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/deploy-pages@v4
-  simulator:
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-          submodules: true
-      - run: xcodebuild -version
-      - name: Discover, boot, capture and shut down an iPhone
-        run: python3 ci_simulator.py
