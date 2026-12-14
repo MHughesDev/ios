@@ -1,51 +1,69 @@
-# Orbit Mobile
+# iOS Emulator
 
-A local mobile workspace for everyday notes, tasks and timing, in the browser.
+A Mac app that runs real iOS in its own window, the way the Android Emulator runs Android: a frameless phone you can
+move around the screen, a side toolbar (rotate, home, lock, volume, screenshot, shake), extended controls and a
+device manager. It drives Apple's iOS Simulator headless through CoreSimulator and never opens Simulator.app.
 
-![Mobile workspace](preview.png)
+- **macOS only.** iOS runs nowhere but a Mac. You need Xcode and at least one iOS runtime installed with it
+  (Xcode > Settings > Components). The emulator downloads no runtimes and changes no Xcode settings.
+- **Its own window** when you open it, with its own settings and devices.
+- **A headless mode for [DeviceLab](https://github.com/MHughesDev/device_lab).** `ios-emulator --headless` runs the
+  same core without a window. DeviceLab uses it as its iOS option and shows the screen in its own UI
+  ([ADR-0030](https://github.com/MHughesDev/device_lab/blob/master/docs/adr/0030-apple-emulators-as-standalone-products.md)).
 
-## Engineering handoff
+**Status: skeleton (IOS-E1).** The windows are placeholders, the toolbar buttons do nothing yet and no simulator
+boots: the core has a stub backend only. The app target has not been run by hand; CI builds it on macOS. The work
+ahead is DeviceLab's [Apple emulators plan](https://github.com/MHughesDev/device_lab/blob/master/docs/roadmap/apple-emulators-plan.md),
+items IOS-E2 to IOS-E7.
 
-**[Start your session here](START_HERE.md)** for open issues, merge order and the original six workstreams.
+## Layout
 
-Start with [agent instructions](AGENTS.md) and the [six workstreams](TASKS.md). The [roadmap](ROADMAP.md) links the milestones and acceptance criteria.
+| Path | What |
+| --- | --- |
+| `Core/` | Swift package, the emulator's one core. `EmulatorCore`: the device spec (model, iOS runtime, display and scale, a resources note), the lifecycle in DeviceLab's words, device records on disk, the `SimulatorBackend` protocol with a stub, and `DeviceManager`, which the window and headless mode both go through. Also the `ios-emulator` executable. The pure logic is Foundation only and is tested on Linux. |
+| `App/` | `IOSEmulator.xcodeproj`, the SwiftUI macOS app (macOS 14 or later, Xcode 16). It links `EmulatorCore` as a local package. Windows: the frameless phone with its side toolbar, and Extended Controls. |
+| `runner/` | The iOS UI runner: one long-running XCUITest inside each simulator that serves DeviceLab's guest protocol, `devicelab-guest/1`. See [runner/README.md](runner/README.md). |
 
-[Verification record](EVIDENCE.md) · [Product vision](VISION.md) · [Architecture](ARCHITECTURE.md) · [Decisions](DECISIONS.md) · [Design](DESIGN.md) · [Integration](INTEGRATION.md) · [Compatibility](COMPATIBILITY.md) · [Testing](TESTING.md)
+## Building
 
-## Start here
-
-Use Git and Python 3.10 or newer. The shared shell and build tool come from a pinned [Orbit Desktop](https://github.com/MHughesDev/mac) submodule. GitHub source ZIPs omit submodules. For browser use you can also download the orbit-mobile artifact from a successful Actions run. Extract the artifact, open a terminal in the folder containing index.html and run `python -m http.server 8081 --bind 127.0.0.1`. Use the same address and port each time to reach your saved workspaces.
+Core, on macOS or Linux (Swift 5.9 or later):
 
 ```sh
-git clone --recurse-submodules https://github.com/MHughesDev/ios.git
-cd ios
-python mac/orbit/build.py
-python -m http.server 8081 --directory dist --bind 127.0.0.1
+swift build --package-path Core
+swift test --package-path Core
+Core/.build/debug/ios-emulator --version
 ```
 
-Open http://127.0.0.1:8081. Choose **+** for a workspace inspired by iOS 17, 18 or 26. **Versions** checks only the minimum OS number. Local data is unencrypted browser storage. Use one tab and save important notes separately.
+The app, on a Mac with Xcode 16:
 
-## Real iOS Simulator devices
+```sh
+open App/IOSEmulator.xcodeproj    # or:
+xcodebuild build -project App/IOSEmulator.xcodeproj -scheme IOSEmulator -destination 'platform=macOS'
+```
 
-This repository no longer launches or controls Apple's Simulator. [DeviceLab](https://github.com/MHughesDev/device_lab) owns iOS Simulator devices, their lifecycle, host readiness and agent control ([ADR-0029](https://github.com/MHughesDev/device_lab/blob/master/docs/adr/0029-apple-guest-layers-and-repo-boundaries.md)). The browser workspace runs independently and is not an iOS device: it cannot run iOS software.
+The app cannot be built on Linux; CI builds it on a macOS runner.
 
-## iOS UI runner (for DeviceLab)
+## Headless mode
 
-[`runner/`](runner/README.md) holds the iOS UI runner. Under ADR-0029 it is the only part of this repository that
-runs inside a DeviceLab iOS simulator. It is one long-running XCUITest that serves DeviceLab's guest protocol
-(`devicelab-guest/1`, specified in DeviceLab's
-[`docs/api/guest-protocol.md`](https://github.com/MHughesDev/device_lab/blob/master/docs/api/guest-protocol.md)) at
-`http://127.0.0.1:$DEVICELAB_RUNNER_PORT/rpc`. Every request carries `Authorization: Bearer $DEVICELAB_RUNNER_TOKEN`.
-It provides the accessibility tree with screen bounds, tap, type, swipe, app launch and terminate, and system
-alerts. DeviceLab starts it with `xcodebuild test-without-building` and passes `DEVICELAB_RUNNER_TOKEN` and
-`DEVICELAB_RUNNER_PORT` as `TEST_RUNNER_`-prefixed variables. It is released as a pinned simulator build:
-`devicelab-ios-runner-<version>-iphonesimulator.zip`, built and attached to a GitHub release by the **Runner release**
-workflow on a `runner-v<version>` tag ([cutting a release](runner/README.md#cutting-a-release)). It is a skeleton that has never been built on a Mac. The
-protocol core is tested with `cd runner/GuestProtocol && swift test`. The Orbit web workspace above is separate and
-unchanged.
+```sh
+ios-emulator --version     # ios-emulator 0.1.0 devicelab-emu/1 (not implemented)
+ios-emulator --headless    # exits 69: the control endpoint is not implemented yet
+```
 
-## Maintaining the dependency
+Headless mode will serve DeviceLab's host contract, `devicelab-emu/1`: loopback only, a per-run token, JSON lines.
+That protocol is being specified in DeviceLab (`docs/api/emulator-protocol.md`, plan item DL-E1); this repository
+implements it in IOS-E3 against the conformance vectors DeviceLab publishes. Until then `EmulatorControlServer` is a
+named stub.
 
-After pulling changes run `git submodule update --init`. To adopt an upstream change, review the Mac main commit and update the submodule pointer in a dedicated PR. Keep old profile IDs. Run `node --test test.js`, `python -m unittest`, the build command above and `python smoke.py` with Playwright and Chromium installed. The browser artifact contains only dist. To publish after merge, enable GitHub Actions as the Pages source and dispatch **Verify and package** on main.
+Devices are kept in `~/Library/Application Support/iOS Emulator/Devices`, one JSON file each
+(`IOS_EMULATOR_HOME` overrides the base directory).
+
+## The UI runner
+
+[`runner/`](runner/README.md) is installed into each simulator and gives DeviceLab the accessibility tree with
+screen bounds, tap, type, swipe, app launch and terminate, and system alerts, over `devicelab-guest/1`
+([guest-protocol.md](https://github.com/MHughesDev/device_lab/blob/master/docs/api/guest-protocol.md)). It is
+released as a pinned simulator build by the **Runner release** workflow on a `runner-v<version>` tag. Its protocol
+core is tested with `swift test --package-path runner/GuestProtocol`.
 
 Apache-2.0. No affiliation with Apple.

@@ -1,0 +1,241 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		69D58F0F30152E93B7F86DAF /* IOSEmulatorApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E3DC02B5351F5FB9C7AC8E7 /* IOSEmulatorApp.swift */; };
+		569691EBBC0BCB7DE18C4F46 /* PhoneWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37CF0BD324F58BED325FFEB3 /* PhoneWindow.swift */; };
+		C076066DCBC2BD5E52426FEA /* ExtendedControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 755157F0499C6866FD0D09EE /* ExtendedControlsView.swift */; };
+		57FBC1F5A5493FE3D251513E /* EmulatorCore in Frameworks */ = {isa = PBXBuildFile; productRef = 33DF3912804FCB1FA3575159 /* EmulatorCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		0E3DC02B5351F5FB9C7AC8E7 /* IOSEmulatorApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSEmulatorApp.swift; sourceTree = "<group>"; };
+		37CF0BD324F58BED325FFEB3 /* PhoneWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWindow.swift; sourceTree = "<group>"; };
+		755157F0499C6866FD0D09EE /* ExtendedControlsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtendedControlsView.swift; sourceTree = "<group>"; };
+		75FC5D7B07C1524F4FAC3912 /* iOS Emulator.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "iOS Emulator.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		6DCF33BA81922E1E3282BE34 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				57FBC1F5A5493FE3D251513E /* EmulatorCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		CDE23F0F581712640AC436BD = {
+			isa = PBXGroup;
+			children = (
+				E81F712C3C5DD4BB0246107F /* IOSEmulator */,
+				C69F64F3860549215C0C8ADA /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		E81F712C3C5DD4BB0246107F /* IOSEmulator */ = {
+			isa = PBXGroup;
+			children = (
+				0E3DC02B5351F5FB9C7AC8E7 /* IOSEmulatorApp.swift */,
+				37CF0BD324F58BED325FFEB3 /* PhoneWindow.swift */,
+				755157F0499C6866FD0D09EE /* ExtendedControlsView.swift */,
+			);
+			path = IOSEmulator;
+			sourceTree = "<group>";
+		};
+		C69F64F3860549215C0C8ADA /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				75FC5D7B07C1524F4FAC3912 /* iOS Emulator.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		B36B79A401FC6829460EBC77 /* IOSEmulator */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 3BC9DC9624240D130C1F72D4 /* Build configuration list for PBXNativeTarget "IOSEmulator" */;
+			buildPhases = (
+				747ED5E8A8559AF5ABD46528 /* Sources */,
+				6DCF33BA81922E1E3282BE34 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = IOSEmulator;
+			packageProductDependencies = (
+				33DF3912804FCB1FA3575159 /* EmulatorCore */,
+			);
+			productName = IOSEmulator;
+			productReference = 75FC5D7B07C1524F4FAC3912 /* iOS Emulator.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		5DE998457C30CDD0BFE55E4C /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					B36B79A401FC6829460EBC77 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+				};
+			};
+			buildConfigurationList = 5761F4EF8D3B2966637AD178 /* Build configuration list for PBXProject "IOSEmulator" */;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = CDE23F0F581712640AC436BD;
+			packageReferences = (
+				5D532399B86114C091F3F9B6 /* XCLocalSwiftPackageReference "../Core" */,
+			);
+			productRefGroup = C69F64F3860549215C0C8ADA /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				B36B79A401FC6829460EBC77 /* IOSEmulator */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		747ED5E8A8559AF5ABD46528 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				69D58F0F30152E93B7F86DAF /* IOSEmulatorApp.swift in Sources */,
+				569691EBBC0BCB7DE18C4F46 /* PhoneWindow.swift in Sources */,
+				C076066DCBC2BD5E52426FEA /* ExtendedControlsView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		BF7B4B6BBEA17B5A884CBC50 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		5F10087D706C4D6CFB0176C8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				MACOSX_DEPLOYMENT_TARGET = 14.0;
+				MARKETING_VERSION = 0.1.0;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		66D02B1248B5D1CEF0AEC307 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "iOS Emulator";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Apache-2.0. No affiliation with Apple.";
+				PRODUCT_BUNDLE_IDENTIFIER = dev.devicelab.ios-emulator;
+				PRODUCT_NAME = "iOS Emulator";
+			};
+			name = Debug;
+		};
+		AD0DD7A07C56EF95649BD471 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				COMBINE_HIDPI_IMAGES = YES;
+				ENABLE_HARDENED_RUNTIME = NO;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "iOS Emulator";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Apache-2.0. No affiliation with Apple.";
+				PRODUCT_BUNDLE_IDENTIFIER = dev.devicelab.ios-emulator;
+				PRODUCT_NAME = "iOS Emulator";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		5761F4EF8D3B2966637AD178 /* Build configuration list for PBXProject "IOSEmulator" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BF7B4B6BBEA17B5A884CBC50 /* Debug */,
+				5F10087D706C4D6CFB0176C8 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		3BC9DC9624240D130C1F72D4 /* Build configuration list for PBXNativeTarget "IOSEmulator" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				66D02B1248B5D1CEF0AEC307 /* Debug */,
+				AD0DD7A07C56EF95649BD471 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		5D532399B86114C091F3F9B6 /* XCLocalSwiftPackageReference "../Core" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../Core;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		33DF3912804FCB1FA3575159 /* EmulatorCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = EmulatorCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = 5DE998457C30CDD0BFE55E4C /* Project object */;
+}
