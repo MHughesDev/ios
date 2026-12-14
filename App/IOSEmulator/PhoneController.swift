@@ -10,6 +10,8 @@ import UniformTypeIdentifiers
 @MainActor
 final class PhoneController: ObservableObject {
     @Published private(set) var model: DeviceModel
+    /// The name of the device shown; follows a rename from the device manager.
+    @Published private(set) var deviceName = ""
     @Published private(set) var display: Display
     @Published var scale: ScaleOption {
         didSet { UserDefaults.standard.set(scale.rawValue, forKey: Self.scaleKey) }
@@ -40,6 +42,7 @@ final class PhoneController: ObservableObject {
     private var inputTask: Task<Void, Never>?
     private let input = AsyncStream<InputEvent>.makeStream()
     private var noticeTask: Task<Void, Never>?
+    private var followTask: Task<Void, Never>?
 
     private enum InputEvent {
         case touch(TouchPhase, Double, Double)
@@ -87,8 +90,9 @@ final class PhoneController: ObservableObject {
     /// Picks the first device (a running one first) or creates a default iPhone, starts it and begins polling frames.
     func boot() async {
         guard manager == nil, !demo else { return }
-        let manager = DeviceManager(store: .userDefault(), backend: SimulatorBridge.makeBackend())
+        let manager = SharedDevices.manager
         self.manager = manager
+        follow()
         let events = input.stream
         inputTask = Task { [weak self] in
             for await event in events {
@@ -128,8 +132,46 @@ final class PhoneController: ObservableObject {
         }
     }
 
+    /// Follows the device manager through the one shared store observer: a rename shows, and a delete of the device
+    /// shown moves the window to another device, or says there is none.
+    private func follow() {
+        followTask = Task { [weak self] in
+            for await changes in await SharedDevices.observer.changes() {
+                guard let self else { return }
+                await self.apply(changes)
+            }
+        }
+    }
+
+    private func apply(_ changes: [DeviceChange]) async {
+        guard let manager else { return }
+        let remaining = (try? await manager.devices()) ?? []
+        switch PhoneFollow.react(to: changes, following: deviceID, remaining: remaining) {
+        case .nothing: break
+        case .rename(let name): deviceName = name
+        case .switchTo(let record):
+            frameTask?.cancel()
+            screenImage = nil
+            adopt(record)
+            if record.state == .running {
+                startFrames()
+            } else {
+                status = "\(record.name) is \(record.state.rawValue)."
+            }
+        case .noDevice:
+            frameTask?.cancel()
+            frameTask = nil
+            deviceID = nil
+            screenImage = nil
+            deviceName = ""
+            state = .stopped
+            status = "The device was deleted. Make one in Devices."
+        }
+    }
+
     private func adopt(_ record: DeviceRecord) {
         deviceID = record.id
+        deviceName = record.name
         model = record.spec.model
         display = record.spec.display
         state = record.state

@@ -62,7 +62,7 @@ struct PhoneStage: View {
         }
         .frame(width: layout.bodySize.width, height: layout.bodySize.height)
         .padding(PhoneLayout.shadowMargin)
-        .accessibilityLabel("\(controller.model.name) screen")
+        .accessibilityLabel("\(controller.deviceName.isEmpty ? controller.model.name : controller.deviceName) screen")
     }
 
     private var fill: ScreenFill {

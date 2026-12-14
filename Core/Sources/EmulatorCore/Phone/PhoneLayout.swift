@@ -11,6 +11,27 @@ public struct PhoneOrientation: Equatable, Hashable, Sendable {
     public static let upsideDown = PhoneOrientation(quarterTurns: 2)
     public static let landscapeLeft = PhoneOrientation(quarterTurns: 3)
 
+    /// `devicelab-emu/1`'s `set_orientation` names, as UIKit's device orientations: `landscape_left` has the top of the
+    /// device on the left (a quarter turn counter-clockwise), `landscape_right` on the right.
+    public init?(protocolName: String) {
+        switch protocolName {
+        case "portrait": self = .portrait
+        case "landscape_right": self = .landscapeRight
+        case "portrait_upside_down": self = .upsideDown
+        case "landscape_left": self = .landscapeLeft
+        default: return nil
+        }
+    }
+
+    public var protocolName: String {
+        switch quarterTurns {
+        case 1: return "landscape_right"
+        case 2: return "portrait_upside_down"
+        case 3: return "landscape_left"
+        default: return "portrait"
+        }
+    }
+
     public var isLandscape: Bool { quarterTurns % 2 == 1 }
     public var degrees: Double { Double(quarterTurns) * 90 }
 

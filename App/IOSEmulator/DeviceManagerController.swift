@@ -16,8 +16,23 @@ final class DeviceManagerController: ObservableObject {
 
     private let manager: DeviceManager
 
-    init(manager: DeviceManager = DeviceManager(store: .userDefault(), backend: SimulatorBridge.makeBackend())) {
+    private var watching: Task<Void, Never>?
+
+    /// The window's manager is the app's one (`SharedDevices`), and it hears about changes from the one observer.
+    init(manager: DeviceManager = SharedDevices.manager) {
         self.manager = manager
+    }
+
+    /// Reloads whenever the shared observer sees the device store change (a device the phone window made, a rename
+    /// from elsewhere), not only after this window's own actions.
+    func startWatching() {
+        guard watching == nil else { return }
+        watching = Task { [weak self] in
+            for await _ in await SharedDevices.observer.changes() {
+                guard let self else { return }
+                await self.refresh()
+            }
+        }
     }
 
     /// Reads the devices and what Xcode can make from. Without Xcode the list still shows; only the sheet is empty.
@@ -79,4 +94,17 @@ final class DeviceManagerController: ObservableObject {
         }
         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
+}
+
+/// The app's one `DeviceManager` and the one observer of its device store. The phone window and the device manager
+/// window both use these, so a rename or a delete in one is heard by the other (IOS-E6 left each with a manager of its
+/// own, and the phone window never learned of either).
+enum SharedDevices {
+    static let store = DeviceStore.userDefault()
+    static let manager = DeviceManager(store: store, backend: SimulatorBridge.makeBackend())
+    static let observer: DeviceStoreObserver = {
+        let watcher = DeviceStoreObserver(store: store)
+        Task { await watcher.start() }
+        return watcher
+    }()
 }

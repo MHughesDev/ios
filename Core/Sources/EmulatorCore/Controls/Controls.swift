@@ -65,6 +65,14 @@ public struct Route: Equatable, Sendable {
         return Route(waypoints: picked, speed: speed)
     }
 
+    /// `devicelab-emu/1`'s `set_location_route` speeds, the window's presets by their protocol names.
+    public static let protocolSpeeds: [String] = ["walk", "run", "cycle", "drive", "freeway"]
+
+    /// The metres per second of one of `protocolSpeeds`; nil for any other name. The same figures as `presets`.
+    public static func metersPerSecond(forSpeedNamed name: String) -> Double? {
+        presets.first { $0.name.lowercased() == name }?.metersPerSecond
+    }
+
     /// The common speeds the window offers, in metres per second.
     public static let presets: [RoutePreset] = [
         RoutePreset(name: "Walk", metersPerSecond: 1.4), RoutePreset(name: "Run", metersPerSecond: 3.0),

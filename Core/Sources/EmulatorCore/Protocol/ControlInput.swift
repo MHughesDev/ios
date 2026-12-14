@@ -181,10 +181,18 @@ extension EmulatorControlServer {
         return .device(device) {
             let record = try await self.lookup(device)
             let offered = ModelProfile.all.first { $0.id == record.control?.modelID } != nil ? ModelProfile.buttons : []
-            guard offered.contains(name), let button = ModelProfile.hardwareButton(named: name) else {
+            guard offered.contains(name) else {
                 throw EmuError.badParams("The model \(record.control?.modelID ?? "") has no \(name) button.")
             }
             try self.require(record, in: ["running"], "input needs a running device.")
+            if name == "shake" {
+                // A gesture, not a held key: it happens once, on `press` and on `down`.
+                if action != "up" { try await self.manager.shake(record.id) }
+                return Outcome([:])
+            }
+            guard let button = ModelProfile.hardwareButton(named: name) else {
+                throw EmuError.badParams("The model \(record.control?.modelID ?? "") has no \(name) button.")
+            }
             if action != "up" { try await self.manager.button(record.id, button, down: true) }
             if action != "down" { try await self.manager.button(record.id, button, down: false) }
             return Outcome([:])

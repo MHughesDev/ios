@@ -79,6 +79,33 @@ final class ControlSchemasTests: XCTestCase {
             ("set_status_bar", ["device": d, "override": ["battery_state": "charged", "battery_level": 99]], true),
             ("set_status_bar", ["device": d, "override": ["battery_state": "full"]], false),
             ("set_status_bar", ["device": d, "override": ["battery_level": 120]], false),
+            ("set_appearance", ["device": d, "appearance": "dark", "increased_contrast": true], true),
+            ("set_appearance", ["device": d, "appearance": "light", "increased_contrast": false], true),
+            ("set_appearance", ["device": d, "appearance": "dark", "increased_contrast": "yes"], false),
+            ("set_appearance", ["device": d, "appearance": "dark", "increased_contrast": 1], false),
+            ("open_url", ["device": d, "url": "https://example.com/a?b=c"], true),
+            ("open_url", ["device": d, "url": "myapp:open"], true),
+            ("open_url", ["device": d, "url": "example.com"], false),
+            ("open_url", ["device": d, "url": "/path/only"], false),
+            ("open_url", ["device": d, "url": ""], false),
+            ("open_url", ["device": d, "url": "https://a b"], false),
+            ("open_url", ["device": d, "url": 5], false),
+            ("open_url", ["device": d], false),
+            ("set_location_route", ["device": d, "points": [["lat": 1, "lon": 2], ["lat": 3, "lon": 4]], "speed": "walk"], true),
+            ("set_location_route", ["device": d, "points": [["lat": 1, "lon": 2], ["lat": 3, "lon": 4]], "speed": "freeway"], true),
+            ("set_location_route", ["device": d, "points": [["lat": 1, "lon": 2]], "speed": "walk"], false),
+            ("set_location_route", ["device": d, "points": [], "speed": "walk"], false),
+            ("set_location_route", ["device": d, "points": [["lat": 1, "lon": 2], ["lat": 3, "lon": 4]], "speed": "fly"], false),
+            ("set_location_route", ["device": d, "points": [["lat": 1, "lon": 2], ["lat": 3, "lon": 4]]], false),
+            ("set_location_route", ["device": d, "points": [["lat": 91, "lon": 2], ["lat": 3, "lon": 4]], "speed": "run"], false),
+            ("set_location_route", ["device": d, "points": [["lat": 1, "lon": 181], ["lat": 3, "lon": 4]], "speed": "run"], false),
+            ("set_location_route", ["device": d, "points": [["lat": 1], ["lat": 3, "lon": 4]], "speed": "run"], false),
+            ("set_orientation", ["device": d, "orientation": "portrait"], true),
+            ("set_orientation", ["device": d, "orientation": "landscape_left"], true),
+            ("set_orientation", ["device": d, "orientation": "landscape_right"], true),
+            ("set_orientation", ["device": d, "orientation": "portrait_upside_down"], true),
+            ("set_orientation", ["device": d, "orientation": "sideways"], false),
+            ("set_orientation", ["device": d], false),
             ("biometric", ["device": d, "action": "enroll"], true),
             ("biometric", ["device": d, "action": "unenroll"], true),
             ("biometric", ["device": d, "action": "match"], true),
@@ -106,6 +133,9 @@ final class ControlSchemasTests: XCTestCase {
             case "push_notification": _ = try ControlSchemas.pushNotification(p)
             case "set_permission": _ = try ControlSchemas.setPermission(p)
             case "set_status_bar": _ = try ControlSchemas.setStatusBar(p)
+            case "open_url": _ = try ControlSchemas.openURL(p)
+            case "set_location_route": _ = try ControlSchemas.setLocationRoute(p)
+            case "set_orientation": _ = try ControlSchemas.setOrientation(p)
             case "biometric": _ = try ControlSchemas.biometric(p)
             case "clipboard_get": _ = try ControlSchemas.clipboardGet(p)
             case "clipboard_set": _ = try ControlSchemas.clipboardSet(p)

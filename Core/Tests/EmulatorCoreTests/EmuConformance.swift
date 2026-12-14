@@ -147,6 +147,8 @@ enum EmuConformance {
         if let missing = ["home", "power", "volume_up", "volume_down", "shake", "siri"].first(where: { !buttons.contains($0) }) {
             v["missing_button"] = .string(missing)
         }
+        // `shake` has no capability: the model's `buttons` list gates it.
+        if buttons.contains("shake") { v["shake_button"] = "shake" }
         return v
     }
 
