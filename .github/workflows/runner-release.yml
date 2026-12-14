@@ -1,0 +1,185 @@
+name: Runner release
+# Builds the iOS UI runner's simulator archive and attaches it to a GitHub release, for DeviceLab to pin in the
+# ios_sim engine's components.json (url + sha256; DeviceLab ADR-0029, decision 5). See runner/README.md,
+# "Cutting a release". Push a tag runner-v<version>, or dispatch with the version: the workflow then creates the
+# tag on the dispatched commit. The version must equal runner/VERSION.
+on:
+  push:
+    tags: ['runner-v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Runner version (MAJOR.MINOR.PATCH), equal to runner/VERSION
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: runner-release-${{ github.event.inputs.version || github.ref_name }}
+  cancel-in-progress: false
+env:
+  # One Xcode for the whole release; it is recorded in the archive's manifest.json.
+  XCODE_VERSION: '16.4'
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - name: Resolve the version
+        id: version
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            version="${GITHUB_REF_NAME#runner-v}"
+          else
+            version="$INPUT_VERSION"
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version must be MAJOR.MINOR.PATCH, got '$version'"
+            exit 1
+          fi
+          name="devicelab-ios-runner-${version}-iphonesimulator"
+          {
+            echo "version=$version"
+            echo "tag=runner-v$version"
+            echo "name=$name"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check the version against runner/VERSION
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          file="$(tr -d '[:space:]' < runner/VERSION)"
+          if [[ "$file" != "$VERSION" ]]; then
+            echo "::error::runner/VERSION is $file, the release is $VERSION. Bump runner/VERSION first."
+            exit 1
+          fi
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+      - name: Test the protocol core
+        run: swift test --package-path runner/GuestProtocol
+      - name: Test the archive verifier
+        run: python3 -m unittest discover -s runner/tests
+      - name: Build the archive
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: runner/scripts/build-release.sh "$VERSION"
+      - name: Verify the archive and its checksum
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          NAME: ${{ steps.version.outputs.name }}
+        run: |
+          python3 runner/scripts/verify-release.py "runner/dist/$NAME.zip" --version "$VERSION"
+          (cd runner/dist && shasum -a 256 -c "$NAME.zip.sha256")
+          unzip -p "runner/dist/$NAME.zip" "$NAME/manifest.json"
+      # Smoke test, continue-on-error until it has passed on a hosted runner: boots a simulator from the image's
+      # default device set, starts the unpacked archive the way DeviceLab does (xcodebuild test-without-building
+      # with TEST_RUNNER_ variables) and calls hello and health with the token. A failure here does not block the
+      # release; read its log before DeviceLab pins the archive.
+      - name: Smoke test the archive on a simulator
+        id: smoke
+        continue-on-error: true
+        timeout-minutes: 20
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          NAME: ${{ steps.version.outputs.name }}
+        run: |
+          work="$RUNNER_TEMP/runner-smoke"
+          rm -rf "$work" && mkdir -p "$work"
+          ditto -x -k "runner/dist/$NAME.zip" "$work"
+          udid="$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          ios = sorted((k for k in devices if ".SimRuntime.iOS-" in k), reverse=True)
+          print(next(d["udid"] for k in ios for d in devices[k] if d["name"].startswith("iPhone")))
+          ')"
+          echo "simulator $udid"
+          xcrun simctl bootstatus "$udid" -b
+          port=8100
+          token="$(openssl rand -hex 24)"
+          echo "::add-mask::$token"
+          log="$work/xcodebuild.log"
+          TEST_RUNNER_DEVICELAB_RUNNER_TOKEN="$token" TEST_RUNNER_DEVICELAB_RUNNER_PORT="$port" \
+            xcodebuild test-without-building -xctestrun "$work/$NAME/DeviceLabRunner.xctestrun" \
+            -destination "id=$udid" -only-testing:RunnerUITests/DeviceLabRunnerTests/testServe >"$log" 2>&1 &
+          pid=$!
+          trap 'kill $pid 2>/dev/null || true; tail -50 "$log"' EXIT
+          url="http://127.0.0.1:$port/rpc"
+          for _ in $(seq 1 300); do
+            kill -0 "$pid" 2>/dev/null || { echo "::error::xcodebuild exited before the runner listened"; exit 1; }
+            # Any HTTP answer (a GET gets 405) means the runner listens.
+            curl -s --max-time 1 -o /dev/null "$url" && break
+            sleep 1
+          done
+          auth="Authorization: Bearer $token"
+          hello="{\"id\":1,\"method\":\"hello\",\"params\":{\"protocol\":\"devicelab-guest/1\",\"token\":\"$token\"}}"
+          curl -sS --fail --max-time 60 -H "$auth" -H 'Content-Type: application/json' --data "$hello" "$url" \
+            | tee "$work/hello.json"
+          echo
+          curl -sS --fail --max-time 60 -H "$auth" -H 'Content-Type: application/json' \
+            --data '{"id":2,"method":"health","params":{}}' "$url" | tee "$work/health.json"
+          echo
+          jq -e --arg v "$VERSION" '.result.protocol == "devicelab-guest/1" and .result.guest.version == $v' \
+            "$work/hello.json"
+          jq -e '.result.ok == true' "$work/health.json"
+          # Without the token the runner must refuse.
+          code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H 'Content-Type: application/json' \
+            --data '{"id":3,"method":"health","params":{}}' "$url")"
+          [[ "$code" == 401 ]] || { echo "::error::a request without the token got HTTP $code, not 401"; exit 1; }
+      - name: Report the smoke test
+        if: steps.smoke.outcome == 'failure'
+        run: echo "::warning::The simulator smoke test failed (continue-on-error). Check its log before pinning."
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          NAME: ${{ steps.version.outputs.name }}
+          VERSION: ${{ steps.version.outputs.version }}
+          SMOKE: ${{ steps.smoke.outcome }}
+        run: |
+          zip="runner/dist/$NAME.zip"
+          sha="$(awk '{print $1}' "$zip.sha256")"
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$NAME.zip"
+          notes="$RUNNER_TEMP/notes.md"
+          {
+            echo "iOS UI runner $VERSION (\`devicelab-guest/1\`), simulator build."
+            echo
+            echo "DeviceLab pins it in the ios_sim engine's components.json:"
+            echo
+            echo "- url: \`$url\`"
+            echo "- sha256: \`$sha\`"
+            echo
+            echo "Built with Xcode $XCODE_VERSION from $GITHUB_SHA. Simulator smoke test: $SMOKE."
+            echo
+            echo '```json'
+            unzip -p "$zip" "$NAME/manifest.json"
+            echo '```'
+          } > "$notes"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$zip" "$zip.sha256" --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" "$zip" "$zip.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "iOS UI runner $VERSION" --notes-file "$notes"
+          fi
+          {
+            echo "### $NAME.zip"
+            echo
+            echo "- url: \`$url\`"
+            echo "- sha256: \`$sha\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the smoke-test log
+        if: always() && steps.smoke.outcome != 'skipped'
+        uses: actions/upload-artifact@v6
+        with:
+          name: runner-smoke-log
+          path: ${{ runner.temp }}/runner-smoke/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 14

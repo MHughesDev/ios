@@ -39,7 +39,8 @@ runs inside a DeviceLab iOS simulator. It is one long-running XCUITest that serv
 It provides the accessibility tree with screen bounds, tap, type, swipe, app launch and terminate, and system
 alerts. DeviceLab starts it with `xcodebuild test-without-building` and passes `DEVICELAB_RUNNER_TOKEN` and
 `DEVICELAB_RUNNER_PORT` as `TEST_RUNNER_`-prefixed variables. It is released as a pinned simulator build:
-`devicelab-ios-runner-<version>-iphonesimulator.zip`. It is a skeleton that has never been built on a Mac. The
+`devicelab-ios-runner-<version>-iphonesimulator.zip`, built and attached to a GitHub release by the **Runner release**
+workflow on a `runner-v<version>` tag ([cutting a release](runner/README.md#cutting-a-release)). It is a skeleton that has never been built on a Mac. The
 protocol core is tested with `cd runner/GuestProtocol && swift test`. The Orbit web workspace above is separate and
 unchanged.
 
