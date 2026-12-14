@@ -26,8 +26,8 @@ final class ConformanceTests: XCTestCase {
 
     func testTheVectorFilesAreWhatTheFormatSays() throws {
         let vectors = try EmuConformance.loadVectors()
-        XCTAssertEqual(vectors.count, 147, "the pinned vectors changed: update this count with DEVICELAB_SHA")
-        XCTAssertEqual(Set(vectors.map(\.area)).count, 13)
+        XCTAssertEqual(vectors.count, 174, "the pinned vectors changed: update this count with DEVICELAB_SHA")
+        XCTAssertEqual(Set(vectors.map(\.area)).count, 14)
     }
 
     func testTheEmulatorPassesEveryApplicableVector() async throws {
@@ -65,7 +65,7 @@ final class ConformanceTests: XCTestCase {
             XCTAssertTrue(gated || name == "frames-h264", "\(name) skipped for another reason: \(why)")
         }
         XCTAssertEqual(outcome.passed.count + outcome.skipped.count + outcome.failed.count, vectors.count)
-        XCTAssertEqual(outcome.passed.count, 147 - Self.expectedSkips.count, "skipped: \(outcome.skipped.keys.sorted())")
+        XCTAssertEqual(outcome.passed.count, 174 - Self.expectedSkips.count, "skipped: \(outcome.skipped.keys.sorted())")
         XCTAssertEqual(Set(outcome.skipped.keys), Self.expectedSkips)
     }
 
@@ -90,6 +90,10 @@ final class ConformanceTests: XCTestCase {
             "setup-interactive", "setup-reset-before-done", "display-over-max", "smaller-display-applied",
             // limits are null (cpus, memory, disk): no bound to go over or under; the served kind list has no unserved kind to probe
             "cpus-over-max", "memory-over-max", "disk-under-min", "screen-kind-not-served",
+            // revision 1.1's "emulator without it answers unsupported" vectors: this one declares all three
+            "open-url-unsupported", "set-location-route-unsupported", "set-orientation-unsupported",
+            // every model lists all six buttons now (shake included), so there is no button a model lacks
+            "button-the-model-lacks",
             // the one H.264 probe
             "frames-h264",
         ]

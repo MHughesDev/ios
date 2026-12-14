@@ -24,11 +24,51 @@ extension EmulatorControlServer {
     }
 
     func prepareSetAppearance(_ p: Params) throws -> Prepared {
-        let (device, appearance) = try ControlSchemas.setAppearance(p)
+        let (device, appearance, contrast) = try ControlSchemas.setAppearance(p)
         return .device(device) {
             let record = try await self.target(device, "set_appearance")
             try await self.manager.setAppearance(record.id, appearance)
             self.logs.append("Appearance set to \(appearance.rawValue).", device: device)
+            if let contrast {
+                try await self.manager.setIncreasedContrast(record.id, contrast)
+                self.logs.append("Increase Contrast \(contrast ? "on" : "off").", device: device)
+            }
+            return Outcome([:])
+        }
+    }
+
+    func prepareOpenURL(_ p: Params) throws -> Prepared {
+        let (device, url) = try ControlSchemas.openURL(p)
+        return .device(device) {
+            let record = try await self.target(device, "open_url")
+            try await self.manager.openURL(record.id, url)
+            self.logs.append("Opened \(url.prefix(200)).", device: device)
+            return Outcome([:])
+        }
+    }
+
+    func prepareSetLocationRoute(_ p: Params) throws -> Prepared {
+        let (device, route) = try ControlSchemas.setLocationRoute(p)
+        return .device(device) {
+            let record = try await self.target(device, "set_location_route")
+            try await self.manager.playRoute(record.id, route)
+            self.logs.append("Location route started: \(route.waypoints.count) points at \(route.speed) m/s.", device: device)
+            return Outcome([:])
+        }
+    }
+
+    /// The window's rotate buttons call the same `DeviceManager.setOrientation`. Where the bridge has no orientation
+    /// call it throws `unavailable`, which is `unsupported` here: "not here", not a fault.
+    func prepareSetOrientation(_ p: Params) throws -> Prepared {
+        let (device, orientation) = try ControlSchemas.setOrientation(p)
+        return .device(device) {
+            let record = try await self.target(device, "set_orientation")
+            do {
+                try await self.manager.setOrientation(record.id, orientation)
+            } catch BackendError.unavailable(let why) {
+                throw EmuError.unsupported(why)
+            }
+            self.logs.append("Orientation set to \(orientation.protocolName).", device: device)
             return Outcome([:])
         }
     }

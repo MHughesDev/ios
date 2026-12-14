@@ -43,6 +43,9 @@ extension EmulatorControlServer {
         case "biometric": return try prepareBiometric(p)
         case "clipboard_get": return try prepareClipboardGet(p)
         case "clipboard_set": return try prepareClipboardSet(p)
+        case "open_url": return try prepareOpenURL(p)
+        case "set_location_route": return try prepareSetLocationRoute(p)
+        case "set_orientation": return try prepareSetOrientation(p)
         default: throw EmuError.unsupported("This emulator does not serve \(method).")
         }
     }

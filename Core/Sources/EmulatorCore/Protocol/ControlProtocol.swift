@@ -11,10 +11,15 @@ public enum EmulatorControlProtocol {
     /// listed only where it is implemented: no snapshots (CoreSimulator has none), no `set_display` (every model's
     /// display is fixed), no `set_rotation` (the bridge sends no orientation yet), no `input_pointer` (touch screen),
     /// and no `set_network`: `simctl` cannot shape a simulator's network (`NetworkConditions`). The other extended
-    /// controls are served (IOS-E5).
+    /// controls are served (IOS-E5), and revision 1.1's (IOS-E8): `open_url`, `set_location_route`,
+    /// `increased_contrast` (a flag of `set_appearance`) and `set_orientation`. The last is declared the way the
+    /// protocol allows: it goes through the window's seam (`DeviceManager.setOrientation`), and answers `unsupported`
+    /// for a device whose bridge has no orientation call (`DeviceGaps.orientation`: none on any Xcode verified so far).
+    /// `shake` is in every model's `buttons`, not here.
     public static let capabilities = [
         "set_location", "set_appearance", "set_battery", "push_notification", "set_permission", "set_status_bar", "biometric",
         "clipboard_get", "clipboard_set", "input_touch", "input_key", "input_text", "input_button",
+        "open_url", "set_location_route", "set_orientation", "increased_contrast",
     ]
     /// Methods `/1` defines that need no capability.
     static let alwaysServed: Set<String> = [
@@ -27,7 +32,7 @@ public enum EmulatorControlProtocol {
         "snapshot_save", "snapshot_restore", "snapshot_list", "snapshot_delete", "set_display", "set_rotation",
         "set_location", "set_network", "set_appearance", "set_battery", "push_notification", "set_permission",
         "set_status_bar", "biometric", "clipboard_get", "clipboard_set", "input_pointer", "input_touch", "input_key",
-        "input_text", "input_button",
+        "input_text", "input_button", "open_url", "set_location_route", "set_orientation",
     ])
     /// The most a message may hold, newline excluded.
     public static let messageLimit = 4_194_304

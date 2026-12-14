@@ -50,6 +50,7 @@ final class ExtendedControlsProtocolTests: XCTestCase {
         XCTAssertEqual(capabilities, [
             "set_location", "set_appearance", "set_battery", "push_notification", "set_permission", "set_status_bar", "biometric",
             "clipboard_get", "clipboard_set", "input_touch", "input_key", "input_text", "input_button",
+            "open_url", "set_location_route", "set_orientation", "increased_contrast",
         ])
         XCTAssertFalse(capabilities.contains("set_network"))
     }
@@ -95,6 +96,44 @@ final class ExtendedControlsProtocolTests: XCTestCase {
         ])
     }
 
+    func testRevision11ControlsReachTheBackendAndShakeIsAButton() async throws {
+        let backend = FakeEmulatorBackend()
+        let server = try await start(backend)
+        defer { server.close() }
+        try play("revision-1-1", [
+            call(3, "open_url", ["url": "https://example.com"]),
+            call(4, "set_location_route", ["points": [["lat": 1, "lon": 2], ["lat": 3, "lon": 4], ["lat": 5, "lon": 6]], "speed": "drive"]),
+            call(5, "set_appearance", ["appearance": "dark", "increased_contrast": true]),
+            call(6, "input_button", ["name": "shake"]),
+            call(7, "input_button", ["name": "shake", "action": "up"]),
+            call(8, "input_button", ["name": "home"]),
+        ], on: server)
+        let controls = await backend.calls.compactMap { call -> String? in
+            if case let .control(text) = call { return text }
+            return nil
+        }
+        XCTAssertEqual(controls, [
+            "openurl https://example.com", "route 3 15.0", "appearance dark", "contrast true", "shake",
+        ])
+    }
+
+    func testSetOrientationIsUnsupportedWhereTheBridgeCannotTurn() async throws {
+        let server = try await start(FakeEmulatorBackend())
+        defer { server.close() }
+        try play("orientation-unsupported", [
+            call(3, "set_orientation", ["orientation": "landscape_left"], error: "unsupported"),
+            call(4, "set_orientation", ["orientation": "sideways"], error: "bad_params"),
+        ], on: server)
+    }
+
+    func testOrientationNamesMapOntoThePhoneWindowsOrientations() {
+        for name in ["portrait", "landscape_left", "landscape_right", "portrait_upside_down"] {
+            XCTAssertEqual(PhoneOrientation(protocolName: name)?.protocolName, name)
+        }
+        XCTAssertEqual(PhoneOrientation(protocolName: "landscape_left"), .landscapeLeft)
+        XCTAssertNil(PhoneOrientation(protocolName: "sideways"))
+    }
+
     func testClipboardIsNullUntilSetAndRoundTripsTextAsIs() async throws {
         let server = try await start(FakeEmulatorBackend())
         defer { server.close() }
@@ -134,6 +173,9 @@ final class ExtendedControlsProtocolTests: XCTestCase {
             ("push_notification", ["bundle_id": "com.apple.x", "payload": ["aps": [:]]]),
             ("set_permission", ["bundle_id": "com.apple.x", "service": "all", "action": "reset"]),
             ("clipboard_get", [:]), ("clipboard_set", ["text": "x"]),
+            ("open_url", ["url": "https://example.com"]),
+            ("set_location_route", ["points": [["lat": 1, "lon": 2], ["lat": 3, "lon": 4]], "speed": "walk"]),
+            ("set_orientation", ["orientation": "portrait"]),
         ]
         // Created but not started: invalid_state for each.
         let create = makeRunning[0]

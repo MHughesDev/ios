@@ -31,11 +31,11 @@ public struct ModelProfile: Equatable, Sendable {
                      display: Display(widthPixels: 2064, heightPixels: 2752, scale: 2)),
     ]
 
-    /// The buttons every model offers: the names `input_button` takes. `shake` has no HID path in this backend, so no
-    /// model lists it.
-    public static let buttons = ["home", "power", "volume_up", "volume_down", "siri"]
+    /// The buttons every model offers: the names `input_button` takes. `shake` is not a HID button: it is the device's
+    /// motion event (`DeviceManager.shake`, what the window's Shake does), so `input_button` routes it there.
+    public static let buttons = ["home", "power", "volume_up", "volume_down", "shake", "siri"]
 
-    /// `input_button`'s button names onto the simulator's.
+    /// `input_button`'s button names onto the simulator's HID buttons. `shake` has none (nil).
     public static func hardwareButton(named name: String) -> HardwareButton? {
         switch name {
         case "home": return .home

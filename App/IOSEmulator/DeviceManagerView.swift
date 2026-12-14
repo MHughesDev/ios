@@ -55,7 +55,10 @@ struct DeviceManagerView: View {
             }
         }
         .frame(minWidth: 560, minHeight: 360)
-        .task { await controller.refresh() }
+        .task {
+            controller.startWatching()
+            await controller.refresh()
+        }
         .sheet(isPresented: $showingNew) {
             NewDeviceSheet(controller: controller, showRuntimeHelp: $showingRuntimeHelp)
         }

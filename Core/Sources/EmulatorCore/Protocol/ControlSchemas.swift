@@ -81,8 +81,52 @@ enum ControlSchemas {
         return (device, Coordinate(latitude: latitude, longitude: longitude))
     }
 
-    static func setAppearance(_ p: Params) throws -> (device: String, appearance: Appearance) {
-        (try device(p), try choice(p.object["appearance"], "appearance", Appearance.self, Appearance.allCases))
+    static func setAppearance(_ p: Params) throws -> (device: String, appearance: Appearance, increasedContrast: Bool?) {
+        let device = try device(p)
+        let appearance = try choice(p.object["appearance"], "appearance", Appearance.self, Appearance.allCases)
+        var contrast: Bool?
+        if let value = p.object["increased_contrast"] {
+            guard case let .bool(flag) = value else { throw EmuError.badParams("increased_contrast must be true or false.") }
+            contrast = flag
+        }
+        return (device, appearance, contrast)
+    }
+
+    static func openURL(_ p: Params) throws -> (device: String, url: String) {
+        let device = try device(p)
+        guard case let .string(url)? = p.object["url"] else { throw EmuError.badParams("url must be a string.") }
+        guard url.utf8.count <= 8192, url.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:[^\\s]+$", options: .regularExpression) != nil else {
+            throw EmuError.badParams("url must be an absolute URL: a scheme, a colon, then the rest (at most 8192 characters).")
+        }
+        // The schema stops at "absolute"; which schemes are opened is the emulator's choice (`OpenURL.validate` also
+        // refuses a leading dash and control characters).
+        do { try OpenURL.validate(url) } catch { throw EmuError.badParams("\(url.prefix(80)) is not a URL this emulator opens.") }
+        return (device, url)
+    }
+
+    static func setLocationRoute(_ p: Params) throws -> (device: String, route: Route) {
+        let device = try device(p)
+        guard case let .array(raw)? = p.object["points"] else { throw EmuError.badParams("points must be an array.") }
+        guard (2...10000).contains(raw.count) else { throw EmuError.badParams("points must hold 2 to 10000 points.") }
+        let points = try raw.map { item -> Coordinate in
+            guard case let .object(point) = item else { throw EmuError.badParams("a point must be an object with lat and lon.") }
+            let params = Params(point)
+            return Coordinate(
+                latitude: try number(params, "lat", -90...90)!, longitude: try number(params, "lon", -180...180)!)
+        }
+        guard case let .string(name)? = p.object["speed"], let speed = Route.metersPerSecond(forSpeedNamed: name) else {
+            throw EmuError.badParams("speed must be one of \(Route.protocolSpeeds.joined(separator: ", ")).")
+        }
+        return (device, Route(waypoints: points, speed: speed))
+    }
+
+    static func setOrientation(_ p: Params) throws -> (device: String, orientation: PhoneOrientation) {
+        let device = try device(p)
+        guard case let .string(name)? = p.object["orientation"], let orientation = PhoneOrientation(protocolName: name) else {
+            throw EmuError.badParams(
+                "orientation must be one of portrait, landscape_left, landscape_right, portrait_upside_down.")
+        }
+        return (device, orientation)
     }
 
     static func setBattery(_ p: Params) throws -> (device: String, level: Int, state: BatteryState) {
