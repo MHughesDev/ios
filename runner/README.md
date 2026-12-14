@@ -99,10 +99,12 @@ What the runner implements of guest-protocol.md, plus the choices that document 
 
 **Transport.** Each request is one `POST /rpc` with `Content-Type: application/json`, the request
 `{"id": int, "method": str, "params": {}}` as its body, and **`Authorization: Bearer <token>` on every request**.
-A missing or wrong header gets HTTP 401 with an `unauthorized` body; it is the only authentication. The envelope is
-checked first, in guest-protocol.md's order: a body that is not a JSON object with an integer `id` gets `bad_params`
-with `"id": null`, a missing or non-string `method` gets `unknown_method`, a `params` that is not an object gets
-`bad_params`, and only then comes the header. Every other protocol response is HTTP 200,
+The header is checked first and is the only authentication: a missing or wrong one (another scheme included) gets
+HTTP 401 whatever the body holds, and the runner never decodes that body, so the 401 body is always
+`{"id": null, "error": {"code": "unauthorized", "message": "…"}}` and never repeats the token. Only an authenticated
+request gets the envelope checks, in guest-protocol.md's order: a body that is not a JSON object with an integer `id`
+gets `bad_params` with `"id": null`, a missing or non-string `method` gets `unknown_method`, a `params` that is not an
+object gets `bad_params`. Every other protocol response is HTTP 200,
 errors included: `{"id", "result"}` or `{"id", "error": {"code", "message"}}`. The error codes are `unauthorized`,
 `unknown_method`, `bad_params`, `unsupported`, `failed` and `timeout`. A method devicelab-guest/1 defines that the
 runner does not list (`exec`, `push_file`, ...) gets `unsupported`; any other name gets `unknown_method`. Messages are

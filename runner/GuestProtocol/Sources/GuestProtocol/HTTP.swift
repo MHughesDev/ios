@@ -209,15 +209,13 @@ public struct RPCHTTPRouter {
             return .respond(.text(405, "use POST", close: !request.keepAlive))
         }
         // Over HTTP the bearer comes first (guest-protocol.md, "iOS: HTTP on loopback"): a request without a valid
-        // header gets 401 whatever its body holds, an unreadable one included, and its envelope is never checked.
-        // The body is read only for the integer id the 401 body echoes (null when it has none).
+        // header gets 401 whatever its body holds (valid JSON, unreadable or empty). The body of an unauthenticated
+        // request is never decoded: the parser has only framed it by Content-Length, which keeps the connection in
+        // step, so the 401 body's id is always null and its message never repeats the token.
         guard let auth = request.headers["authorization"], auth.hasPrefix("Bearer "),
               tokenMatches(String(auth.dropFirst("Bearer ".count)).trimmingCharacters(in: .whitespaces))
         else {
-            let error = GuestError(.unauthorized, "missing or wrong Authorization: Bearer token")
-            let rid = RPCHTTPRouter.requestID(request.body)
-            return .respond(HTTPResponse(status: 401, body: RPCResponse.error(id: rid, error).encoded(),
-                                         close: !request.keepAlive))
+            return .respond(HTTPResponse(status: 401, body: RPCHTTPRouter.unauthorizedBody, close: !request.keepAlive))
         }
         // Only an authenticated request gets the envelope checks; their errors are protocol responses (status 200).
         return .dispatch(RPCRequest.parse(request.body))
@@ -254,11 +252,9 @@ public struct RPCHTTPRouter {
         }
     }
 
-    /// The integer `id` of an unauthenticated body, for its 401 response only; nil (JSON null) when it has none.
-    static func requestID(_ body: Data) -> Int? {
-        guard let value = try? JSON.decode(body), let obj = value.objectValue else { return nil }
-        return obj["id"]?.intValue
-    }
+    /// The body of every 401: `{"id": null, "error": {"code": "unauthorized", ...}}`, the same whatever the request.
+    static let unauthorizedBody = RPCResponse.error(
+        id: nil, GuestError(.unauthorized, "missing or wrong Authorization: Bearer token")).encoded()
 
     private func id(_ parsed: Result<RPCRequest, RPCFailure>) -> Int? {
         switch parsed {

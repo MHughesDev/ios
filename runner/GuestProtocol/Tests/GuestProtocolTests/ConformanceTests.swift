@@ -87,6 +87,22 @@ final class ConformanceTests: XCTestCase {
         XCTAssertGreaterThan(passed.count, 0)
     }
 
+    func testEmptyRawBodiesAreSentAsZeroBytes() throws {
+        // http-empty-body-*: one empty text segment, expect_size 0, and nothing but the head over HTTP.
+        let vectors = try Conformance.loadVectors()
+        let names = ["http-empty-body-missing-authorization", "http-empty-body-wrong-bearer"]
+        for name in names {
+            let v = try XCTUnwrap(vectors.first { $0.name == name }, name)
+            let send = try XCTUnwrap(v.data["steps"]?.arrayValue?.first?["send"], name)
+            let body = try Conformance.encode(send)
+            XCTAssertEqual(body.count, 0, name)
+            let wire = try Conformance.httpRequest(body: body, auth: send["auth"], token: Self.token)
+            let text = String(decoding: wire, as: UTF8.self)
+            XCTAssertTrue(text.hasSuffix("Content-Length: 0\r\n\r\n"), name)
+            XCTAssertEqual(try Conformance.runHTTP(v, guest: Self.guest()), .passed, name)
+        }
+    }
+
     func testCapabilityGatesFollowWhatHelloLists() throws {
         // With a driver that serves fewer methods, their vectors are skipped and the capabilities-absent vectors for
         // them run (and pass: a defined method that is not listed is unsupported).
