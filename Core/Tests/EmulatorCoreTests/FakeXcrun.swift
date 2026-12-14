@@ -79,6 +79,19 @@ final class FakeIO: SimulatorIOProvider, SimulatorIOSession, @unchecked Sendable
     func touch(phase: TouchPhase, x: Double, y: Double) throws { add("touch \(phase.rawValue) \(x) \(y)") }
     func key(usage: UInt32, down: Bool) throws { add("key \(usage) \(down)") }
     func button(_ button: HardwareButton, down: Bool) throws { add("button \(button.rawValue) \(down)") }
+
+    /// A bridge that can turn the simulator and send several fingers; off, it behaves as the real one does today.
+    var supportsOrientationAndMultiTouch = false
+
+    func setOrientation(_ orientation: PhoneOrientation) throws {
+        guard supportsOrientationAndMultiTouch else { throw BackendError.unavailable(DeviceGaps.orientation) }
+        add("orientation \(orientation.quarterTurns)")
+    }
+
+    func touches(phase: TouchPhase, points: [PhonePoint]) throws {
+        guard supportsOrientationAndMultiTouch else { throw BackendError.unavailable(DeviceGaps.multiTouch) }
+        add("touches \(phase.rawValue) " + points.map { "\($0.x),\($0.y)" }.joined(separator: " "))
+    }
 }
 
 enum RunnerFixture {

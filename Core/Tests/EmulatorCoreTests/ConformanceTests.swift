@@ -70,18 +70,16 @@ final class ConformanceTests: XCTestCase {
     }
 
     /// The vectors this emulator does not play, and why: it declares no pointer, no snapshots, no `set_display`, no
-    /// `set_rotation`, none of the extended controls, no rfb screen and no interactive image, and it offers no H.264.
+    /// `set_rotation`, no `set_network`, no rfb screen and no interactive image, and it offers no H.264.
     static let expectedSkips: Set<String> = {
         var names: Set<String> = [
-            // set_display (every model's display is fixed), set_rotation, the extended controls, clipboard
+            // set_display (every model's display is fixed), set_rotation
             "set-display-running", "set-display-stopped", "set-display-out-of-range", "set-rotation-90", "set-rotation-bad",
-            "set-rotation-stopped", "set-location-accepted", "set-network-accepted", "set-appearance-accepted",
-            "set-battery-accepted", "push-notification-accepted", "set-permission-accepted", "set-status-bar-accepted",
-            "biometric-accepted", "set-status-bar-clear", "clipboard-round-trip", "set-location-latitude-out-of-range",
-            "set-location-longitude-missing", "set-network-unknown-preset", "set-appearance-unknown-appearance",
-            "set-battery-level-over-100", "push-notification-payload-without-aps", "push-notification-payload-too-large",
-            "set-permission-unknown-service", "set-status-bar-clear-and-override", "set-status-bar-wifi-bars-out-of-range",
-            "biometric-unknown-action", "control-on-stopped-device", "permission-app-not-installed",
+            "set-rotation-stopped",
+            // set_network: simctl cannot shape a simulator's network, so it is not declared (NetworkConditions). And
+            // control-unsupported, which needs set_location to be absent: set_location is declared here, and the
+            // unsupported answer is tested for set_network in ExtendedControlsProtocolTests.
+            "set-network-accepted", "set-network-unknown-preset", "control-unsupported",
             // input_pointer
             "pointer-click",
             // snapshots

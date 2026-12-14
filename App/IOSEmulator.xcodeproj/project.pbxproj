@@ -11,6 +11,8 @@
 		569691EBBC0BCB7DE18C4F46 /* PhoneWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37CF0BD324F58BED325FFEB3 /* PhoneWindow.swift */; };
 		C076066DCBC2BD5E52426FEA /* ExtendedControlsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 755157F0499C6866FD0D09EE /* ExtendedControlsView.swift */; };
 		57FBC1F5A5493FE3D251513E /* EmulatorCore in Frameworks */ = {isa = PBXBuildFile; productRef = 33DF3912804FCB1FA3575159 /* EmulatorCore */; };
+		A5E500010000000000000001 /* ExtendedControlsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5E500020000000000000001 /* ExtendedControlsModel.swift */; };
+		A5E500010000000000000002 /* ExtendedControlsPanels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5E500020000000000000002 /* ExtendedControlsPanels.swift */; };
 		1159CD65370092CCBDCC30F0 /* PhoneController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D2E29EBFB0A19EDF9058F60 /* PhoneController.swift */; };
 		88ED7C1495D72EA8D76AB4B3 /* PhoneSkinView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7F488E8A473AA3F7AF87932 /* PhoneSkinView.swift */; };
 		A557DF58ABE654E0887E7D5A /* ScreenInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = A42F80C47E6D7036EE5B55C6 /* ScreenInput.swift */; };
@@ -25,6 +27,8 @@
 		37CF0BD324F58BED325FFEB3 /* PhoneWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneWindow.swift; sourceTree = "<group>"; };
 		755157F0499C6866FD0D09EE /* ExtendedControlsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtendedControlsView.swift; sourceTree = "<group>"; };
 		75FC5D7B07C1524F4FAC3912 /* iOS Emulator.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "iOS Emulator.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A5E500020000000000000001 /* ExtendedControlsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtendedControlsModel.swift; sourceTree = "<group>"; };
+		A5E500020000000000000002 /* ExtendedControlsPanels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtendedControlsPanels.swift; sourceTree = "<group>"; };
 		9D2E29EBFB0A19EDF9058F60 /* PhoneController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneController.swift; sourceTree = "<group>"; };
 		E7F488E8A473AA3F7AF87932 /* PhoneSkinView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSkinView.swift; sourceTree = "<group>"; };
 		A42F80C47E6D7036EE5B55C6 /* ScreenInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenInput.swift; sourceTree = "<group>"; };
@@ -60,6 +64,8 @@
 				0E3DC02B5351F5FB9C7AC8E7 /* IOSEmulatorApp.swift */,
 				37CF0BD324F58BED325FFEB3 /* PhoneWindow.swift */,
 				755157F0499C6866FD0D09EE /* ExtendedControlsView.swift */,
+				A5E500020000000000000001 /* ExtendedControlsModel.swift */,
+				A5E500020000000000000002 /* ExtendedControlsPanels.swift */,
 				9D2E29EBFB0A19EDF9058F60 /* PhoneController.swift */,
 				E7F488E8A473AA3F7AF87932 /* PhoneSkinView.swift */,
 				A42F80C47E6D7036EE5B55C6 /* ScreenInput.swift */,
@@ -145,6 +151,8 @@
 				69D58F0F30152E93B7F86DAF /* IOSEmulatorApp.swift in Sources */,
 				569691EBBC0BCB7DE18C4F46 /* PhoneWindow.swift in Sources */,
 				C076066DCBC2BD5E52426FEA /* ExtendedControlsView.swift in Sources */,
+				A5E500010000000000000001 /* ExtendedControlsModel.swift in Sources */,
+				A5E500010000000000000002 /* ExtendedControlsPanels.swift in Sources */,
 				1159CD65370092CCBDCC30F0 /* PhoneController.swift in Sources */,
 				88ED7C1495D72EA8D76AB4B3 /* PhoneSkinView.swift in Sources */,
 				A557DF58ABE654E0887E7D5A /* ScreenInput.swift in Sources */,

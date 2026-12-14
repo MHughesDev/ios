@@ -206,16 +206,26 @@ final class PhoneController: ObservableObject {
             }
         case .rotate(let clockwise): rotate(clockwise: clockwise)
         case .screenshot: Task { await saveScreenshot() }
+        case .shake:
+            guard let manager, let deviceID else { return show("No device is running yet.") }
+            Task { [weak self] in
+                do { try await manager.shake(deviceID) } catch { self?.show(String(describing: error)) }
+            }
         case .unsupported(let why): show(why)
         }
     }
 
-    /// Turns the skin and the picture. The simulator itself stays portrait: CoreSimulator's orientation is not
-    /// reachable through the bridge yet (a gap for IOS-E5 or Core), so apps that lay out per orientation do not turn.
+    /// Turns the skin and the picture, and asks the simulator to turn too. Where the bridge cannot (no orientation call
+    /// on this Xcode: `DeviceGaps.orientation`) the simulator stays portrait and the window says so.
     func rotate(clockwise: Bool) {
         withAnimation(.easeInOut(duration: 0.4)) {
             angle += clockwise ? 90 : -90
             orientation = clockwise ? orientation.rotatedClockwise : orientation.rotatedCounterClockwise
+        }
+        guard let manager, let deviceID else { return }
+        let turned = orientation
+        Task { [weak self] in
+            do { try await manager.setOrientation(deviceID, turned) } catch { self?.show(String(describing: error)) }
         }
     }
 

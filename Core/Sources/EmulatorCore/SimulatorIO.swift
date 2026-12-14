@@ -60,6 +60,27 @@ public protocol SimulatorIOSession: Sendable {
     func touch(phase: TouchPhase, x: Double, y: Double) throws
     func key(usage: UInt32, down: Bool) throws
     func button(_ button: HardwareButton, down: Bool) throws
+    /// Turns the simulator itself (not just the picture). The bridge has no call for it yet: see `DeviceGaps`.
+    func setOrientation(_ orientation: PhoneOrientation) throws
+    /// Several fingers at once (a pinch). Fractions of the screen, one point per finger, in a stable order. The bridge
+    /// sends one finger only: see `DeviceGaps`.
+    func touches(phase: TouchPhase, points: [PhonePoint]) throws
+}
+
+/// What the private-API bridge cannot do on any Xcode this emulator has been able to verify, with the message the window
+/// and the protocol show. A session that can do one of them overrides the default below.
+public enum DeviceGaps {
+    public static let orientation =
+        "Rotation is unsupported on this Xcode: the bridge has no orientation call, so the picture turns but the simulator stays portrait."
+    public static let multiTouch =
+        "Multi-touch (pinch) is unsupported on this Xcode: the bridge sends one finger at a time."
+    public static let volume =
+        "Volume buttons are experimental: they need a SimulatorKit message that not every Xcode has."
+}
+
+extension SimulatorIOSession {
+    public func setOrientation(_ orientation: PhoneOrientation) throws { throw BackendError.unavailable(DeviceGaps.orientation) }
+    public func touches(phase: TouchPhase, points: [PhonePoint]) throws { throw BackendError.unavailable(DeviceGaps.multiTouch) }
 }
 
 public protocol SimulatorIOProvider: Sendable {

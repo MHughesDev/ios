@@ -291,6 +291,88 @@ public actor DeviceManager {
         try await backend.pasteboard(udid: try usableUDID(id), text: text)
     }
 
+    // MARK: Extended controls (IOS-E5): the window's panels and `devicelab-emu/1` both go through these.
+
+    public func pasteboardText(_ id: UUID) async throws -> String? {
+        try await backend.pasteboardText(udid: try usableUDID(id))
+    }
+
+    public func setLocation(_ id: UUID, _ point: Coordinate) async throws {
+        guard point.isValid else { throw BackendError.failed("not a latitude and longitude") }
+        try await backend.setLocation(udid: try usableUDID(id), point)
+    }
+
+    public func playRoute(_ id: UUID, _ route: Route) async throws {
+        try route.validate()
+        try await backend.playRoute(udid: try usableUDID(id), route.downsampled())
+    }
+
+    public func clearLocation(_ id: UUID) async throws {
+        try await backend.clearLocation(udid: try usableUDID(id))
+    }
+
+    public func setAppearance(_ id: UUID, _ appearance: Appearance) async throws {
+        try await backend.setAppearance(udid: try usableUDID(id), appearance)
+    }
+
+    public func setIncreasedContrast(_ id: UUID, _ enabled: Bool) async throws {
+        try await backend.setIncreasedContrast(udid: try usableUDID(id), enabled)
+    }
+
+    public func overrideStatusBar(_ id: UUID, _ override: StatusBarOverride) async throws {
+        try override.validate()
+        try await backend.overrideStatusBar(udid: try usableUDID(id), override)
+    }
+
+    public func clearStatusBar(_ id: UUID) async throws {
+        try await backend.clearStatusBar(udid: try usableUDID(id))
+    }
+
+    /// The battery as the status bar shows it (`simctl status_bar`): the simulator has no battery, so apps that read
+    /// `UIDevice.batteryLevel` do not see it.
+    public func setBattery(_ id: UUID, level: Int, state: BatteryState) async throws {
+        try await overrideStatusBar(id, StatusBarOverride(batteryState: state, batteryLevel: level))
+    }
+
+    public func pushNotification(_ id: UUID, bundleID: String, payload: Data) async throws {
+        try BundleIdentifier.validate(bundleID)
+        try await backend.pushNotification(udid: try usableUDID(id), bundleID: bundleID, payload: try PushPayload.validate(payload))
+    }
+
+    public func setPermission(_ id: UUID, bundleID: String, service: PrivacyService, action: PrivacyAction) async throws {
+        try BundleIdentifier.validate(bundleID)
+        try await backend.setPermission(udid: try usableUDID(id), bundleID: bundleID, service: service, action: action)
+    }
+
+    /// Face ID or Touch ID, whichever the device's model has (`BiometricKind.forModel`).
+    public func biometric(_ id: UUID, _ action: BiometricAction) async throws {
+        let record = try device(id)
+        try await backend.biometric(
+            udid: try usableUDID(id), kind: BiometricKind.forModel(record.spec.model.identifier), action: action)
+    }
+
+    /// Which sensor a device's model has.
+    public func biometricKind(_ id: UUID) throws -> BiometricKind {
+        BiometricKind.forModel(try device(id).spec.model.identifier)
+    }
+
+    public func openURL(_ id: UUID, _ url: String) async throws {
+        try OpenURL.validate(url)
+        try await backend.openURL(udid: try usableUDID(id), url: url)
+    }
+
+    public func shake(_ id: UUID) async throws {
+        try await backend.shake(udid: try usableUDID(id))
+    }
+
+    public func setOrientation(_ id: UUID, _ orientation: PhoneOrientation) async throws {
+        try await backend.setOrientation(udid: try usableUDID(id), orientation)
+    }
+
+    public func multiTouch(_ id: UUID, phase: TouchPhase, points: [PhonePoint]) async throws {
+        try await backend.multiTouch(udid: try usableUDID(id), phase: phase, points: points)
+    }
+
     public func install(app: URL, on id: UUID) async throws {
         try await backend.install(app: app, udid: try usableUDID(id))
     }

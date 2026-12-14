@@ -852,6 +852,10 @@ struct SchemaValidator {
                 if case let .array(a) = v { for (i, x) in a.enumerated() { errors += validate(x, arg, path: "\(path)[\(i)]") } }
             case "minItems", "maxItems":
                 if case let .array(a) = v, let n = arg.intValue, k == "minItems" ? a.count < n : a.count > n { fail("\(a.count) items, \(k) \(n)") }
+            case "minProperties", "maxProperties":
+                if case let .object(o) = v, let n = arg.intValue, k == "minProperties" ? o.count < n : o.count > n {
+                    fail("\(o.count) properties, \(k) \(n)")
+                }
             case "uniqueItems":
                 if case let .array(a) = v, arg == .bool(true) {
                     for i in a.indices { for j in a.indices where j > i && EmuConformance.strictEqual(a[i], a[j]) { fail("items \(i) and \(j) are equal") } }

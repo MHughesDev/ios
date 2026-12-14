@@ -235,11 +235,14 @@ final class DeviceManagementTests: XCTestCase {
         oldSpec.runtime = Runtime(identifier: "com.apple.CoreSimulator.SimRuntime.iOS-12-0", version: "12.0")
         let old = try await manager.create(name: "Old", spec: oldSpec)
         let rows = try await manager.rows()
-        XCTAssertEqual(rows.map(\.id), [kept.id, old.id])
-        XCTAssertEqual(rows.map(\.runtimeMissing), [false, true])
-        XCTAssertEqual(rows[0].subtitle, "iPhone 16 · iOS 18.4")
-        XCTAssertEqual(rows[0].statusText, "Stopped")
-        XCTAssertEqual(rows[1].statusText, "Stopped (runtime not installed)")
-        XCTAssertEqual(rows[0].actions, [.rename, .duplicate, .erase, .delete])
+        // Records are stored with second precision, so two made in the same second have no fixed order: look rows up by id.
+        XCTAssertEqual(Set(rows.map(\.id)), [kept.id, old.id])
+        let keptRow = try XCTUnwrap(rows.first { $0.id == kept.id }), oldRow = try XCTUnwrap(rows.first { $0.id == old.id })
+        XCTAssertFalse(keptRow.runtimeMissing)
+        XCTAssertTrue(oldRow.runtimeMissing)
+        XCTAssertEqual(keptRow.subtitle, "iPhone 16 · iOS 18.4")
+        XCTAssertEqual(keptRow.statusText, "Stopped")
+        XCTAssertEqual(oldRow.statusText, "Stopped (runtime not installed)")
+        XCTAssertEqual(keptRow.actions, [.rename, .duplicate, .erase, .delete])
     }
 }

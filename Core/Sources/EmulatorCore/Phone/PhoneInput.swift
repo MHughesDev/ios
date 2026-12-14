@@ -86,6 +86,8 @@ public enum ControlAction: Equatable, Sendable {
     case press(HardwareButton)
     case rotate(clockwise: Bool)
     case screenshot
+    /// The shake gesture (`DeviceManager.shake`).
+    case shake
     /// No backend path yet (a gap for IOS-E5 or Core): the window says so.
     case unsupported(String)
 
@@ -98,7 +100,7 @@ public enum ControlAction: Equatable, Sendable {
         case .volumeUp: return .press(.volumeUp)
         case .volumeDown: return .press(.volumeDown)
         case .screenshot: return .screenshot
-        case .shake: return .unsupported("Shake needs a motion event, which the simulator bridge cannot send yet.")
+        case .shake: return .shake
         }
     }
 }

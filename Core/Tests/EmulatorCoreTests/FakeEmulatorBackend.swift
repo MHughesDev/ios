@@ -12,6 +12,7 @@ actor FakeEmulatorBackend: SimulatorBackend {
         case button(HardwareButton, Bool)
         case pasteboard(String)
         case boot(String?)
+        case control(String)
     }
 
     static let catalog = BackendCatalog(
@@ -26,6 +27,7 @@ actor FakeEmulatorBackend: SimulatorBackend {
     private var booted: Set<String> = []
     private var runners: [String: FakeRunner] = [:]
     private var counter = 0
+    private var pasteboards: [String: String] = [:]
     private let delay: UInt64
 
     init(delayMilliseconds: Int = 30) {
@@ -111,6 +113,54 @@ actor FakeEmulatorBackend: SimulatorBackend {
     func pasteboard(udid: String, text: String) async throws {
         try check(udid)
         calls.append(.pasteboard(text))
+        pasteboards[udid] = text
+    }
+
+    func pasteboardText(udid: String) async throws -> String? {
+        try check(udid)
+        return pasteboards[udid]
+    }
+
+    // The extended controls: recorded as text. The apps that are installed are the system's (com.apple.*).
+
+    private func control(_ udid: String, _ text: String) throws {
+        try check(udid)
+        calls.append(.control(text))
+    }
+
+    private func requireInstalled(_ bundleID: String) throws {
+        guard bundleID.hasPrefix("com.apple.") else { throw BackendError.failed("\(bundleID) is not installed on this device") }
+    }
+
+    func setLocation(udid: String, _ point: Coordinate) async throws { try control(udid, "location \(point.simctlText)") }
+    func playRoute(udid: String, _ route: Route) async throws { try control(udid, "route \(route.waypoints.count) \(route.speed)") }
+    func clearLocation(udid: String) async throws { try control(udid, "location clear") }
+    func setAppearance(udid: String, _ appearance: Appearance) async throws { try control(udid, "appearance \(appearance.rawValue)") }
+    func setIncreasedContrast(udid: String, _ enabled: Bool) async throws { try control(udid, "contrast \(enabled)") }
+    func overrideStatusBar(udid: String, _ override: StatusBarOverride) async throws {
+        try control(udid, "status_bar " + override.arguments.joined(separator: " "))
+    }
+    func clearStatusBar(udid: String) async throws { try control(udid, "status_bar clear") }
+    func pushNotification(udid: String, bundleID: String, payload: Data) async throws {
+        try check(udid)
+        try requireInstalled(bundleID)
+        try control(udid, "push \(bundleID) \(String(decoding: payload, as: UTF8.self))")
+    }
+    func setPermission(udid: String, bundleID: String, service: PrivacyService, action: PrivacyAction) async throws {
+        try check(udid)
+        try requireInstalled(bundleID)
+        try control(udid, "privacy \(action.rawValue) \(service.rawValue) \(bundleID)")
+    }
+    func biometric(udid: String, kind: BiometricKind, action: BiometricAction) async throws {
+        try control(udid, "biometric \(kind.rawValue) \(action.rawValue)")
+    }
+    func openURL(udid: String, url: String) async throws { try control(udid, "openurl \(url)") }
+    func shake(udid: String) async throws { try control(udid, "shake") }
+    func setOrientation(udid: String, _ orientation: PhoneOrientation) async throws {
+        throw BackendError.unavailable(DeviceGaps.orientation)
+    }
+    func multiTouch(udid: String, phase: TouchPhase, points: [PhonePoint]) async throws {
+        throw BackendError.unavailable(DeviceGaps.multiTouch)
     }
 
     func runnerEndpoint(udid: String) async -> RunnerEndpoint? {

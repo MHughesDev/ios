@@ -34,6 +34,15 @@ extension EmulatorControlServer {
         case "input_key": return try prepareKey(p)
         case "input_text": return try prepareText(p)
         case "input_button": return try prepareButton(p)
+        case "set_location": return try prepareSetLocation(p)
+        case "set_appearance": return try prepareSetAppearance(p)
+        case "set_battery": return try prepareSetBattery(p)
+        case "push_notification": return try preparePush(p)
+        case "set_permission": return try prepareSetPermission(p)
+        case "set_status_bar": return try prepareSetStatusBar(p)
+        case "biometric": return try prepareBiometric(p)
+        case "clipboard_get": return try prepareClipboardGet(p)
+        case "clipboard_set": return try prepareClipboardSet(p)
         default: throw EmuError.unsupported("This emulator does not serve \(method).")
         }
     }
