@@ -71,9 +71,24 @@ final class RunnerMethodsTests: XCTestCase {
         let tree = host.call("ui_tree", ["max_nodes": 3]).result!
         XCTAssertEqual(tree["nodes"]?.arrayValue?.count, 3)
         XCTAssertEqual(tree["truncated"], "nodes")
-        XCTAssertEqual(driver.calls, ["snapshot"])
+        XCTAssertEqual(driver.calls, ["snapshot -"])
         XCTAssertEqual(host.call("ui_tree", ["max_nodes": 0]).errorCode, "bad_params")
         XCTAssertEqual(host.call("ui_tree", ["max_nodes": "ten"]).errorCode, "bad_params")
+    }
+
+    func testUITreeForANamedApp() {
+        let driver = FakeDriver()
+        driver.roots = [app()]
+        let (host, _) = makeHost(driver: driver)
+        let tree = host.call("ui_tree", ["bundle_id": "com.apple.Preferences"]).result!
+        XCTAssertEqual(tree["app"], "com.apple.Preferences")
+        XCTAssertEqual(host.call("ui_tree", [:]).result?["app"], "com.apple.springboard", "absent: the foreground app")
+        XCTAssertEqual(host.call("ui_tree", ["bundle_id": nil]).result?["app"], "com.apple.springboard",
+                       "null: as if absent")
+        for bad: JSON in ["rm -rf /", "", 7] {
+            XCTAssertEqual(host.call("ui_tree", ["bundle_id": bad]).errorCode, "bad_params", "\(bad)")
+        }
+        XCTAssertEqual(driver.calls, ["snapshot com.apple.Preferences", "snapshot -", "snapshot -"])
     }
 
     func testStaticTextRoleAndOtherIsGroup() {

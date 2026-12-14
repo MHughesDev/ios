@@ -115,7 +115,7 @@ implements, and nothing else.
 | Method | Params | Result |
 | --- | --- | --- |
 | `health` | none | `{"ok": true}`, plus `uptime_ms` and `app` (the foreground app's bundle id) |
-| `ui_tree` | `max_nodes`? (1–10000, default 2500) | the unified UI tree, see below |
+| `ui_tree` | `max_nodes`? (1–10000, default 2500), `bundle_id`? (read that app instead of the foreground app; SpringBoard alerts are still added) | the unified UI tree, see below |
 | `tap` | `x`, `y` in screen pixels, `duration_ms`? (0–10000, a long press) | `{}` |
 | `type_text` | `text` (1–10000 characters) | `{}`. Types into the focused element, or gives `failed` when nothing has keyboard focus |
 | `swipe` | `x1`, `y1`, `x2`, `y2` in screen pixels, `duration_ms`? (50–10000, default 300) | `{}` |
@@ -144,8 +144,8 @@ implements, and nothing else.
 **The foreground app.** XCUITest has no public API that names the foreground app. The runner checks the apps it
 was asked to launch or terminate, most recent first, and takes the one that is `runningForeground`. If none is, it
 uses SpringBoard. An app the user opened from the home screen therefore shows as SpringBoard until DeviceLab calls
-`launch_app` for it. DL-13 should route app launches through the runner. Fixing this fully would need either a
-protocol addition (for example an optional `bundle_id` for `ui_tree`) or private API.
+`launch_app` for it, or names it with `ui_tree`'s `bundle_id` parameter. That parameter is an additive change
+within devicelab-guest/1, approved for DL-13.
 
 **Threading.** Requests run one at a time on the main thread, because XCUIElement calls must run there. The
 protocol allows concurrency, but this runner does not use it. A request that runs past

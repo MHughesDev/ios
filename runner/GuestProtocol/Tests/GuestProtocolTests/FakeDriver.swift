@@ -21,10 +21,10 @@ final class FakeDriver: RunnerDriver {
     func healthInfo() throws -> [String: JSON] { ["app": .string(foreground)] }
     func screen() throws -> ScreenGeometry { geometry }
 
-    func snapshot() throws -> (roots: [RawElement], app: String?) {
+    func snapshot(bundleID: String?) throws -> (roots: [RawElement], app: String?) {
         try check()
-        calls.append("snapshot")
-        return (roots, foreground)
+        calls.append("snapshot \(bundleID ?? "-")")
+        return (roots, bundleID ?? foreground)
     }
 
     func tap(x: Int, y: Int, holdMs: Int) throws {

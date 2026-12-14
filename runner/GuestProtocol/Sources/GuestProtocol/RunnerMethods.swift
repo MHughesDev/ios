@@ -36,9 +36,9 @@ public protocol RunnerDriver: AnyObject {
     /// Extra fields for `health` (e.g. the foreground app). Must be cheap.
     func healthInfo() throws -> [String: JSON]
     func screen() throws -> ScreenGeometry
-    /// Snapshots of what is on screen: the foreground app first, then system UI (SpringBoard alerts). Returns the
-    /// roots and the bundle id of the foreground app.
-    func snapshot() throws -> (roots: [RawElement], app: String?)
+    /// Snapshots of what is on screen: `bundleID`'s app (nil: the foreground app) first, then system UI
+    /// (SpringBoard alerts). Returns the roots and the bundle id of the app read.
+    func snapshot(bundleID: String?) throws -> (roots: [RawElement], app: String?)
     /// A tap at pixel coordinates; `holdMs` > 0 presses that long (a long press).
     func tap(x: Int, y: Int, holdMs: Int) throws
     /// Types into the element that has keyboard focus.
@@ -107,7 +107,9 @@ public final class RunnerMethods {
         return .object(o)
     }
 
+    /// `bundle_id`? (an additive devicelab-guest/1 parameter): read that app instead of the foreground app.
     func uiTree(_ p: [String: JSON]) throws -> JSON {
+        let bundleID = try Params.optionalBundleID(p, "bundle_id")
         var limits = TreeLimits()
         if let raw = p["max_nodes"] {
             guard let n = raw.intValue, (1...TreeLimits.maxMaxNodes).contains(n) else {
@@ -116,7 +118,7 @@ public final class RunnerMethods {
             limits.maxNodes = n
         }
         let screen = try driver.screen()
-        let snap = try driver.snapshot()
+        let snap = try driver.snapshot(bundleID: bundleID)
         return UITreeBuilder.build(roots: snap.roots, screen: screen, app: snap.app, limits: limits).json
     }
 
@@ -219,7 +221,7 @@ enum Params {
     }
 
     static func optionalBundleID(_ p: [String: JSON], _ key: String) throws -> String? {
-        guard let raw = p[key] else { return nil }
+        guard let raw = p[key], raw != .null else { return nil }
         guard let s = raw.stringValue, isBundleID(s) else {
             throw GuestError.badParams("\(key) must be a bundle id such as com.example.app")
         }

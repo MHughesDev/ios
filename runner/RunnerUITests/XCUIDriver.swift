@@ -73,9 +73,12 @@ final class XCUIDriver: RunnerDriver {
                               scale: Double(s.scale))
     }
 
-    func snapshot() throws -> (roots: [RawElement], app: String?) {
+    /// `bundleID`: that app (`XCUIApplication(bundleIdentifier:)`), whether or not it is in front; nil: the
+    /// foreground app. SpringBoard's alerts are added either way.
+    func snapshot(bundleID: String?) throws -> (roots: [RawElement], app: String?) {
         try IssueTrap.shared.run {
-            let target = foreground()
+            let target: (id: String, app: XCUIApplication) =
+                bundleID.map { (id: $0, app: app($0)) } ?? foreground()
             var roots = [raw(try target.app.snapshot())]
             if target.id != XCUIDriver.springboardID {
                 // System alerts (permission prompts) are SpringBoard's, drawn over the app.
