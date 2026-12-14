@@ -29,6 +29,20 @@ Open http://127.0.0.1:8081. Choose **+** for a workspace inspired by iOS 17, 18 
 
 This repository no longer launches or controls Apple's Simulator. [DeviceLab](https://github.com/MHughesDev/device_lab) owns iOS Simulator devices, their lifecycle, host readiness and agent control ([ADR-0029](https://github.com/MHughesDev/device_lab/blob/master/docs/adr/0029-apple-guest-layers-and-repo-boundaries.md)). The browser workspace runs independently and is not an iOS device: it cannot run iOS software.
 
+## iOS UI runner (for DeviceLab)
+
+[`runner/`](runner/README.md) holds the iOS UI runner. Under ADR-0029 it is the only part of this repository that
+runs inside a DeviceLab iOS simulator. It is one long-running XCUITest that serves DeviceLab's guest protocol
+(`devicelab-guest/1`, specified in DeviceLab's
+[`docs/api/guest-protocol.md`](https://github.com/MHughesDev/device_lab/blob/master/docs/api/guest-protocol.md)) at
+`http://127.0.0.1:$DEVICELAB_RUNNER_PORT/rpc`. It provides the accessibility tree with screen bounds, tap, type,
+swipe, app launch and terminate, and system alerts. DeviceLab starts it with
+`xcodebuild test-without-building` and passes `DEVICELAB_RUNNER_TOKEN` and `DEVICELAB_RUNNER_PORT` as
+`TEST_RUNNER_`-prefixed variables. It is released as a pinned simulator build:
+`devicelab-ios-runner-<version>-iphonesimulator.zip`. It is a skeleton that has never been built on a Mac. The
+protocol core is tested with `cd runner/GuestProtocol && swift test`. The Orbit web workspace above is separate and
+unchanged.
+
 ## Maintaining the dependency
 
 After pulling changes run `git submodule update --init`. To adopt an upstream change, review the Mac main commit and update the submodule pointer in a dedicated PR. Keep old profile IDs. Run `node --test test.js`, `python -m unittest`, the build command above and `python smoke.py` with Playwright and Chromium installed. The browser artifact contains only dist. To publish after merge, enable GitHub Actions as the Pages source and dispatch **Verify and package** on main.

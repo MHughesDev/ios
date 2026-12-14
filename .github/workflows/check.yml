@@ -38,6 +38,16 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
         with:
           path: dist
+  runner-protocol:
+    # The iOS UI runner's protocol core (runner/GuestProtocol): Foundation only, so it is tested on Linux.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: swift:6.0-noble
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: swift test --package-path runner/GuestProtocol
   deploy:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: [browser]

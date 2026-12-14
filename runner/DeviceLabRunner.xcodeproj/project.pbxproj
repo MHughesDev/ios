@@ -1,0 +1,339 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 60;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		39E1941BE5EBFE7E247BF920 /* RunnerHostApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47FB83CBA1CA5929C4409CA5 /* RunnerHostApp.swift */; };
+		BDF10B44781FDDB9E0AEF5E7 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFEB80B1A3821E20AE03D044 /* RunnerTests.swift */; };
+		F9AA5E56A573E7987A46D360 /* LoopbackServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EB21FF32E054CDE189060E7 /* LoopbackServer.swift */; };
+		9580BF978C9D6595C21BEFCB /* XCUIDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 437C980100094B2B41D5C1E4 /* XCUIDriver.swift */; };
+		A9A368D027A41B2E70D9C13D /* GuestProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = E59DF3EE796F29D7567D4BFF /* GuestProtocol */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		93B9CF36621ABDD3A3417802 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C714EA320D1F9222F3160812 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = F6505879A2798906B7992D86;
+			remoteInfo = RunnerHost;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		47FB83CBA1CA5929C4409CA5 /* RunnerHostApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerHostApp.swift; sourceTree = "<group>"; };
+		BFEB80B1A3821E20AE03D044 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
+		5EB21FF32E054CDE189060E7 /* LoopbackServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoopbackServer.swift; sourceTree = "<group>"; };
+		437C980100094B2B41D5C1E4 /* XCUIDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XCUIDriver.swift; sourceTree = "<group>"; };
+		527833CAB2A6CDD7E3BA7AB7 /* RunnerHost.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = RunnerHost.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		4E77478505DB8158080E94CA /* RunnerUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RunnerUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A38D047A8F9488086B90D60D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		86F4C0712E1C8CD48DA91416 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A9A368D027A41B2E70D9C13D /* GuestProtocol in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		700292F88F7CBF6CD55C6D42 = {
+			isa = PBXGroup;
+			children = (
+				71FA632B4A00F94340E53454 /* RunnerHost */,
+				416A704B4A498C14EC52BCC4 /* RunnerUITests */,
+				0733D6871B10315CAA1791BB /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		71FA632B4A00F94340E53454 /* RunnerHost */ = {
+			isa = PBXGroup;
+			children = (
+				47FB83CBA1CA5929C4409CA5 /* RunnerHostApp.swift */,
+			);
+			path = RunnerHost;
+			sourceTree = "<group>";
+		};
+		0733D6871B10315CAA1791BB /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				527833CAB2A6CDD7E3BA7AB7 /* RunnerHost.app */,
+				4E77478505DB8158080E94CA /* RunnerUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		416A704B4A498C14EC52BCC4 /* RunnerUITests */ = {
+			isa = PBXGroup;
+			children = (
+				BFEB80B1A3821E20AE03D044 /* RunnerTests.swift */,
+				5EB21FF32E054CDE189060E7 /* LoopbackServer.swift */,
+				437C980100094B2B41D5C1E4 /* XCUIDriver.swift */,
+			);
+			path = RunnerUITests;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		F6505879A2798906B7992D86 /* RunnerHost */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1D4E6DB7732E0841A86D484C /* Build configuration list for PBXNativeTarget "RunnerHost" */;
+			buildPhases = (
+				E311E68C01C3D7F1F8BAD527 /* Sources */,
+				A38D047A8F9488086B90D60D /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = RunnerHost;
+			productName = RunnerHost;
+			productReference = 527833CAB2A6CDD7E3BA7AB7 /* RunnerHost.app */;
+			productType = "com.apple.product-type.application";
+		};
+		DAFE8BE6BA587AD6A3452CE9 /* RunnerUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F3BAB85C6975D0F9F82A3622 /* Build configuration list for PBXNativeTarget "RunnerUITests" */;
+			buildPhases = (
+				61EA4D76C46243ECE47EFAC5 /* Sources */,
+				86F4C0712E1C8CD48DA91416 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				5575B5B5B78ACBBF7D221872 /* PBXTargetDependency */,
+			);
+			name = RunnerUITests;
+			packageProductDependencies = (
+				E59DF3EE796F29D7567D4BFF /* GuestProtocol */,
+			);
+			productName = RunnerUITests;
+			productReference = 4E77478505DB8158080E94CA /* RunnerUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C714EA320D1F9222F3160812 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1500;
+				LastUpgradeCheck = 1500;
+				TargetAttributes = {
+					F6505879A2798906B7992D86 = {
+						CreatedOnToolsVersion = 15.0;
+					};
+					DAFE8BE6BA587AD6A3452CE9 = {
+						CreatedOnToolsVersion = 15.0;
+						TestTargetID = F6505879A2798906B7992D86;
+					};
+				};
+			};
+			buildConfigurationList = 5C5D5068703EF6C4CE23C414 /* Build configuration list for PBXProject "DeviceLabRunner" */;
+			compatibilityVersion = "Xcode 15.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 700292F88F7CBF6CD55C6D42;
+			packageReferences = (
+				FCF93533CD850486BF7BA30A /* XCLocalSwiftPackageReference "GuestProtocol" */,
+			);
+			productRefGroup = 0733D6871B10315CAA1791BB /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				F6505879A2798906B7992D86 /* RunnerHost */,
+				DAFE8BE6BA587AD6A3452CE9 /* RunnerUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		E311E68C01C3D7F1F8BAD527 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				39E1941BE5EBFE7E247BF920 /* RunnerHostApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		61EA4D76C46243ECE47EFAC5 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BDF10B44781FDDB9E0AEF5E7 /* RunnerTests.swift in Sources */,
+				F9AA5E56A573E7987A46D360 /* LoopbackServer.swift in Sources */,
+				9580BF978C9D6595C21BEFCB /* XCUIDriver.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		5575B5B5B78ACBBF7D221872 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = F6505879A2798906B7992D86 /* RunnerHost */;
+			targetProxy = 93B9CF36621ABDD3A3417802 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		1ADC8F09A59D4D331BF5E0F3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEVELOPMENT_TEAM = "";
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 0.1.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphonesimulator iphoneos";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		EBC4834BDC228FC0C646D314 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				DEVELOPMENT_TEAM = "";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 0.1.0;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphonesimulator iphoneos";
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		BF5B86D35F011EAFB8BEC78F /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "DeviceLab Runner Host";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.devicelab.runner.host;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		1D2D51938DF5AE9293FA1C39 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "DeviceLab Runner Host";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.devicelab.runner.host;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Release;
+		};
+		D5B0D6CAF1917A325DEACC21 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.devicelab.runner.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = RunnerHost;
+			};
+			name = Debug;
+		};
+		87A24FE5BA8D3EBDB8F25181 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.devicelab.runner.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_TARGET_NAME = RunnerHost;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		5C5D5068703EF6C4CE23C414 /* Build configuration list for PBXProject "DeviceLabRunner" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1ADC8F09A59D4D331BF5E0F3 /* Debug */,
+				EBC4834BDC228FC0C646D314 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		1D4E6DB7732E0841A86D484C /* Build configuration list for PBXNativeTarget "RunnerHost" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BF5B86D35F011EAFB8BEC78F /* Debug */,
+				1D2D51938DF5AE9293FA1C39 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		F3BAB85C6975D0F9F82A3622 /* Build configuration list for PBXNativeTarget "RunnerUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				D5B0D6CAF1917A325DEACC21 /* Debug */,
+				87A24FE5BA8D3EBDB8F25181 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		FCF93533CD850486BF7BA30A /* XCLocalSwiftPackageReference "GuestProtocol" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = GuestProtocol;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		E59DF3EE796F29D7567D4BFF /* GuestProtocol */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = GuestProtocol;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = C714EA320D1F9222F3160812 /* Project object */;
+}
