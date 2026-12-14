@@ -23,9 +23,12 @@ jobs:
         run: |
           Core/.build/debug/ios-emulator --version
           Core/.build/debug/ios-emulator --version | grep -q 'devicelab-emu/1'
-          # Headless mode is a named stub until IOS-E3: it must refuse with EX_UNAVAILABLE (69).
-          status=0; Core/.build/debug/ios-emulator --headless || status=$?
-          test "$status" -eq 69
+          Core/.build/debug/ios-emulator --protocols | grep -q "devicelab-emu"
+          # No token: a launch failure, exit 2 (the protocol's launch codes).
+          status=0; Core/.build/debug/ios-emulator --headless --data-dir "$RUNNER_TEMP/emu" </dev/null >/dev/null 2>&1 || status=$?
+          test "$status" -eq 2
+      - name: Verify the vendored conformance suite
+        run: Core/scripts/fetch-conformance.sh --verify
   app-macos:
     # The SwiftUI app target (App/IOSEmulator.xcodeproj), with the same Xcode as the runner release. Build only:
     # CI boots no simulator (the real-Mac check is a person's, see README).

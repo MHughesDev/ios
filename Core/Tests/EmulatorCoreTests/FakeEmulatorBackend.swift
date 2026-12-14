@@ -1,0 +1,189 @@
+import EmulatorCore
+import Foundation
+
+/// A simulator backend with no simulator, for the conformance vectors and the protocol tests: it keeps devices in
+/// memory, takes a moment to boot and shut down (as a real one does, so a `stop` can arrive while a device is still
+/// `starting`), draws a JPEG of its screen's size, records input, and runs a loopback runner that speaks
+/// `devicelab-guest/1` over HTTP and accepts only the guest token the device was booted with.
+actor FakeEmulatorBackend: SimulatorBackend {
+    enum Call: Equatable {
+        case touch(TouchPhase, Double, Double)
+        case key(UInt32, Bool)
+        case button(HardwareButton, Bool)
+        case pasteboard(String)
+        case boot(String?)
+    }
+
+    static let catalog = BackendCatalog(
+        models: ModelProfile.all.map { DeviceModel(identifier: $0.deviceTypeIdentifier, name: $0.name, family: $0.kind == "phone" ? .phone : .pad) },
+        runtimes: [
+            Runtime(identifier: "com.apple.CoreSimulator.SimRuntime.iOS-18-4", version: "18.4"),
+            Runtime(identifier: "com.apple.CoreSimulator.SimRuntime.iOS-17-5", version: "17.5"),
+        ])
+
+    private(set) var calls: [Call] = []
+    private var specs: [String: DeviceSpec] = [:]
+    private var booted: Set<String> = []
+    private var runners: [String: FakeRunner] = [:]
+    private var counter = 0
+    private let delay: UInt64
+
+    init(delayMilliseconds: Int = 30) {
+        delay = UInt64(delayMilliseconds) * 1_000_000
+    }
+
+    func catalog() async throws -> BackendCatalog { Self.catalog }
+
+    func create(name: String, spec: DeviceSpec) async throws -> String {
+        counter += 1
+        let udid = String(format: "00000000-0000-0000-0000-%012d", counter)
+        specs[udid] = spec
+        return udid
+    }
+
+    func boot(udid: String, guestToken: String?) async throws {
+        try check(udid)
+        calls.append(.boot(guestToken))
+        try await Task.sleep(nanoseconds: delay)
+        booted.insert(udid)
+        if let guestToken, runners[udid] == nil { runners[udid] = try FakeRunner(token: guestToken) }
+    }
+
+    func shutdown(udid: String) async throws {
+        try check(udid)
+        try await Task.sleep(nanoseconds: delay)
+        booted.remove(udid)
+        runners.removeValue(forKey: udid)?.close()
+    }
+
+    func erase(udid: String) async throws { try check(udid) }
+
+    func delete(udid: String) async throws {
+        try check(udid)
+        specs[udid] = nil
+        booted.remove(udid)
+        runners.removeValue(forKey: udid)?.close()
+    }
+
+    func readiness(udid: String) async throws -> Readiness {
+        try check(udid)
+        return Readiness(stage: booted.contains(udid) ? .springBoard : .notBooted)
+    }
+
+    func install(app: URL, udid: String) async throws { try check(udid) }
+    func launch(bundleID: String, udid: String) async throws { try check(udid) }
+    func terminate(bundleID: String, udid: String) async throws { try check(udid) }
+
+    func frame(udid: String, request: FrameRequest) async throws -> Frame {
+        try check(udid)
+        guard booted.contains(udid), let spec = specs[udid] else { throw BackendError.failed("the simulator is not booted") }
+        return Frame(
+            data: FakeJPEG.make(width: spec.display.widthPixels, height: spec.display.heightPixels), format: .jpeg,
+            width: spec.display.widthPixels, height: spec.display.heightPixels)
+    }
+
+    func touch(udid: String, phase: TouchPhase, x: Double, y: Double) async throws {
+        try check(udid)
+        calls.append(.touch(phase, x, y))
+    }
+
+    func key(udid: String, usage: UInt32, down: Bool) async throws {
+        try check(udid)
+        calls.append(.key(usage, down))
+    }
+
+    func button(udid: String, button: HardwareButton, down: Bool) async throws {
+        try check(udid)
+        calls.append(.button(button, down))
+    }
+
+    func pasteboard(udid: String, text: String) async throws {
+        try check(udid)
+        calls.append(.pasteboard(text))
+    }
+
+    func runnerEndpoint(udid: String) async -> RunnerEndpoint? {
+        runners[udid].map { RunnerEndpoint(port: $0.port, token: $0.token) }
+    }
+
+    private func check(_ udid: String) throws {
+        guard specs[udid] != nil else { throw BackendError.unknownSimulator(udid) }
+    }
+}
+
+/// The smallest thing that reads as a JPEG picture of a size: start of image, a comment, a frame header, end of image.
+enum FakeJPEG {
+    static func make(width: Int, height: Int) -> Data {
+        var bytes: [UInt8] = [0xFF, 0xD8]
+        bytes += [0xFF, 0xFE, 0x00, 0x12] + Array("fake-jpeg-screen".utf8)
+        bytes += [0xFF, 0xC0, 0x00, 0x0B, 0x08, UInt8(height >> 8), UInt8(height & 0xFF), UInt8(width >> 8), UInt8(width & 0xFF), 0x01, 0x01, 0x11, 0x00]
+        bytes += [0xFF, 0xD9]
+        return Data(bytes)
+    }
+}
+
+/// A runner for one device: `POST /rpc` with `Authorization: Bearer <guest token>`, answering `hello` and `health` of
+/// `devicelab-guest/1`. Keep-alive, as DeviceLab's client holds its connection.
+final class FakeRunner: @unchecked Sendable {
+    let token: String
+    let listener: TCPListener
+    var port: Int { listener.port }
+
+    init(token: String) throws {
+        self.token = token
+        listener = try TCPListener()
+        let expected = token
+        listener.serve(name: "fake-runner") { stream in FakeRunner.serve(stream, token: expected) }
+    }
+
+    func close() { listener.close() }
+
+    private static func serve(_ stream: TCPStream, token: String) {
+        var buffer: [UInt8] = []
+        while true {
+            while buffer.firstRange(of: [13, 10, 13, 10]) == nil {
+                let chunk = stream.read()
+                if chunk.isEmpty { return stream.close() }
+                buffer += chunk
+            }
+            let range = buffer.firstRange(of: [13, 10, 13, 10])!
+            let head = String(decoding: buffer[0..<range.lowerBound], as: UTF8.self)
+            var headers: [String: String] = [:]
+            for line in head.components(separatedBy: "\r\n").dropFirst() {
+                if let colon = line.firstIndex(of: ":") {
+                    headers[line[..<colon].lowercased()] = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                }
+            }
+            let length = Int(headers["content-length"] ?? "0") ?? 0
+            while buffer.count < range.upperBound + length {
+                let chunk = stream.read()
+                if chunk.isEmpty { return stream.close() }
+                buffer += chunk
+            }
+            let body = Data(buffer[range.upperBound..<range.upperBound + length])
+            buffer.removeFirst(range.upperBound + length)
+            var status = "200 OK"
+            var answer: JSONValue = .null
+            if headers["authorization"] != "Bearer \(token)" {
+                status = "401 Unauthorized"
+                answer = ["id": .null, "error": ["code": "unauthorized", "message": "Wrong token."]]
+            } else if case let .object(request)? = try? JSONDecoder().decode(JSONValue.self, from: body) {
+                let id = request["id"] ?? .null
+                switch request["method"] {
+                case .string("hello")?:
+                    answer = ["id": id, "result": [
+                        "protocol": "devicelab-guest/1", "guest": ["name": "devicelab-ios-runner", "version": "0.0.0"],
+                        "capabilities": [],
+                    ]]
+                case .string("health")?:
+                    answer = ["id": id, "result": ["ok": true]]
+                default:
+                    answer = ["id": id, "error": ["code": "unknown_method", "message": "Not served by the fake runner."]]
+                }
+            }
+            let payload = [UInt8](answer.encoded())
+            let response = "HTTP/1.1 \(status)\r\nContent-Type: application/json\r\nContent-Length: \(payload.count)\r\n\r\n"
+            if !stream.write(Array(response.utf8) + payload) { return stream.close() }
+        }
+    }
+}

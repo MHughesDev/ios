@@ -132,6 +132,20 @@ public struct Simctl: Sendable {
     }
 
     /// Whether SpringBoard is running, from the simulator's own launchd.
+    /// Puts `text` on the simulator's pasteboard (`simctl pbcopy` reads it from standard input). The text goes through
+    /// a private temporary file, never the command line or the environment, and the file is removed at once.
+    public func pasteboardCopy(_ udid: String, text: String) async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("ios-emulator-\(UUID().uuidString).txt")
+        guard FileManager.default.createFile(atPath: file.path, contents: Data(text.utf8), attributes: [.posixPermissions: 0o600])
+        else { throw BackendError.failed("cannot write a temporary file for the pasteboard") }
+        defer { try? FileManager.default.removeItem(at: file) }
+        try FileManager.default.createDirectory(at: deviceSet, withIntermediateDirectories: true)
+        let script = "\"$0\" simctl --set \"$1\" pbcopy \"$2\" < \"$3\""
+        let result = try await runner.run(
+            "/bin/sh", arguments: ["-c", script, xcrun, deviceSet.path, udid, file.path], environment: nil, timeout: 30)
+        if result.exitCode != 0 { throw Simctl.error(for: result, command: "pbcopy", udid: udid) }
+    }
+
     public func springBoardIsUp(_ udid: String) async throws -> Bool {
         let result = try await run(["spawn", udid, "launchctl", "list"], timeout: 20, udid: udid) { _ in true }
         return result.exitCode == 0 && result.out.lowercased().contains("com.apple.springboard")
