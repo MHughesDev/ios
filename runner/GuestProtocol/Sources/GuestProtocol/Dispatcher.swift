@@ -1,5 +1,12 @@
 import Foundation
 
+/// Every method name devicelab-guest/1 defines (guest-protocol.md, "Methods"). A defined method the runner does not
+/// serve here gets `unsupported`; any other name gets `unknown_method` ("Capabilities").
+public let protocolMethods: Set<String> = [
+    "hello", "health", "exec", "push_file", "pull_file", "install_app", "list_apps", "launch_app", "terminate_app",
+    "ui_tree", "open_url", "clipboard_get", "clipboard_set", "set_display_size", "tap", "type_text", "swipe", "alerts",
+]
+
 /// A method handler: takes the request's params, returns its result or throws a `GuestError`.
 public typealias MethodHandler = ([String: JSON]) throws -> JSON
 
@@ -37,13 +44,18 @@ public final class MethodRegistry {
 ///
 /// On a stream transport `hello` must succeed before any other method; a second `hello` gets `bad_params`. Over
 /// HTTP the transport has already checked the `Authorization: Bearer` token of the request, so the HTTP server
-/// makes a fresh `Session(preauthenticated: true)` per request: every method may be called, `hello` included.
+/// makes a fresh `Session(preauthenticated: true)` per request: every method may be called, `hello` included, and
+/// the header is the only authentication (`hello`'s `token` parameter is ignored; guest-protocol.md, "iOS: HTTP on
+/// loopback").
 public final class Session {
     public private(set) var authenticated: Bool
     public private(set) var helloDone = false
+    /// The transport authenticated the request itself (the HTTP bearer header).
+    public let preauthenticated: Bool
 
     public init(preauthenticated: Bool = false) {
         authenticated = preauthenticated
+        self.preauthenticated = preauthenticated
     }
 
     func markHello() {
@@ -106,6 +118,10 @@ public final class Dispatcher {
             return RPCResponse.error(id: req.id, GuestError(.unauthorized, "call hello with the runner token first"))
         }
         guard let handler = registry.handler(for: req.method) else {
+            if protocolMethods.contains(req.method) {
+                return RPCResponse.error(
+                    id: req.id, .unsupported("\(req.method) is not among this runner's capabilities"))
+            }
             return RPCResponse.error(id: req.id, GuestError(.unknownMethod, "unknown method \(req.method)"))
         }
         do {
@@ -121,15 +137,19 @@ public final class Dispatcher {
         if session.helloDone {
             return RPCResponse.error(id: req.id, .badParams("hello was already said on this connection"))
         }
+        // On a stream the token is checked before the protocol; over HTTP the bearer header already authenticated
+        // the request and the token parameter is ignored.
+        if !session.preauthenticated {
+            guard let given = req.params["token"]?.stringValue, tokenMatches(given) else {
+                return RPCResponse.error(id: req.id, GuestError(.unauthorized, "missing or wrong token"))
+            }
+        }
         guard let proto = req.params["protocol"]?.stringValue else {
             return RPCResponse.error(id: req.id, .badParams("protocol must be a string"))
         }
         guard proto == guestProtocolVersion else {
             return RPCResponse.error(
                 id: req.id, .unsupported("this runner speaks \(guestProtocolVersion), not \(proto)"))
-        }
-        guard let given = req.params["token"]?.stringValue, tokenMatches(given) else {
-            return RPCResponse.error(id: req.id, GuestError(.unauthorized, "wrong token"))
         }
         session.markHello()
         return RPCResponse.result(

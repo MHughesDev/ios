@@ -22,13 +22,15 @@ opened in Xcode. See [Unverified](#unverified).
 
 | Path | What |
 | --- | --- |
-| `GuestProtocol/` | Swift package, Foundation only (no XCTest, no UIKit): JSON framing, `hello` with the token check, the capability registry, dispatch, parameter checks, the HTTP/1.1 parser and router, and the conversion of an element snapshot into DeviceLab's unified UI tree. Tested with a fake driver and a fake host (`swift test`). |
+| `GuestProtocol/` | Swift package, Foundation only (no XCTest, no UIKit): JSON framing, `hello`, the capability registry, dispatch, parameter checks, the HTTP/1.1 parser, router and per-connection handling (`RPCHTTPConnection`, which `LoopbackServer` feeds), and the conversion of an element snapshot into DeviceLab's unified UI tree. Tested with a fake driver and a fake host, and against DeviceLab's conformance vectors (`swift test`). |
 | `RunnerUITests/` | The UI-testing bundle: `DeviceLabRunnerTests.testServe` (the long-running test), `LoopbackServer` (Network.framework `NWListener` on 127.0.0.1), and `XCUIDriver` (the `RunnerDriver` over `XCUIApplication`). |
 | `RunnerHost/` | A blank SwiftUI app. Xcode needs a target application for a UI-testing bundle. DeviceLab never drives it. |
 | `DeviceLabRunner.xcodeproj` | Hand-written project, one shared scheme `DeviceLabRunner`. Links `GuestProtocol` as a local package. Xcode 15 or later. |
 | `scripts/build-release.sh` | Builds the release archive DeviceLab pins. |
 | `scripts/verify-release.py` | Checks an archive: its `.sha256`, its layout, its manifest and its `.xctestrun`. Tested in `tests/` on any OS. |
 | `scripts/run-local.sh` | Manual smoke test on a Mac against a booted simulator. |
+| `scripts/fetch-conformance.sh` | Fetches DeviceLab's conformance vectors at the pinned commit into `conformance/v1/` (`--verify`: check the committed copy offline). |
+| `conformance/` | The pinned copy of DeviceLab's devicelab-guest/1 conformance vectors: `DEVICELAB_SHA` (the DeviceLab commit), `v1/` (the files), `SHA256SUMS`. |
 | `VERSION` | The runner version (`MAJOR.MINOR.PATCH`). It is reported in `hello` and names the archive. |
 
 ## How DeviceLab runs it
@@ -97,10 +99,14 @@ What the runner implements of guest-protocol.md, plus the choices that document 
 
 **Transport.** Each request is one `POST /rpc` with `Content-Type: application/json`, the request
 `{"id": int, "method": str, "params": {}}` as its body, and **`Authorization: Bearer <token>` on every request**.
-A missing or wrong header gets HTTP 401 with an `unauthorized` body. Every other protocol response is HTTP 200,
+A missing or wrong header gets HTTP 401 with an `unauthorized` body; it is the only authentication. The envelope is
+checked first, in guest-protocol.md's order: a body that is not a JSON object with an integer `id` gets `bad_params`
+with `"id": null`, a missing or non-string `method` gets `unknown_method`, a `params` that is not an object gets
+`bad_params`, and only then comes the header. Every other protocol response is HTTP 200,
 errors included: `{"id", "result"}` or `{"id", "error": {"code", "message"}}`. The error codes are `unauthorized`,
-`unknown_method`, `bad_params`, `unsupported`, `failed` and `timeout`. A body that cannot be read gets `bad_params`
-with `"id": null`. Messages are at most 4 MiB. The other statuses are the runner's own: 404 for another path, 405
+`unknown_method`, `bad_params`, `unsupported`, `failed` and `timeout`. A method devicelab-guest/1 defines that the
+runner does not list (`exec`, `push_file`, ...) gets `unsupported`; any other name gets `unknown_method`. Messages are
+at most 4 MiB. The other statuses are the runner's own: 404 for another path, 405
 for another method, 411, 413 or 501 for body framing (send `Content-Length`; chunked bodies are not supported), and
 403 for a request with an `Origin` header (a web page). Connections support HTTP/1.1 keep-alive and pipelining.
 Parameters a method does not know are ignored.
@@ -108,8 +114,9 @@ Parameters a method does not know are ignored.
 **`hello`** takes `{"protocol": "devicelab-guest/1", "token": str}` and returns
 `{"protocol", "guest": {"name": "devicelab-ios-runner", "version"}, "os": {"family": "ios", "version"},
 "capabilities": [...]}`. `version` is the runner release and `os.version` is the simulator's iOS version. A
-different protocol string gets `unsupported`. Over HTTP, `hello` is the host's first call, but authentication comes
-from the bearer header. Each `hello` answers with the current set of capabilities. Each capability name is a
+different protocol string gets `unsupported`. Over HTTP, `hello` is optional and the host's first call, but
+authentication comes from the bearer header alone: `hello`'s `token` parameter is ignored (wrong or missing, the
+call succeeds). Each `hello` answers with the current set of capabilities. Each capability name is a
 method name. The runner lists `hello` and `health`, which are always served, plus the methods its driver
 implements, and nothing else.
 
@@ -243,10 +250,19 @@ one DeviceLab speaks and that its `min_ios` and `xcode` suit DeviceLab's pinned 
 The protocol core runs on any platform with Swift 5.9 or later:
 
 ```sh
-cd runner/GuestProtocol && swift test
-# without a local toolchain:
-docker run --rm -v "$PWD":/pkg -w /pkg swift:6.0-noble swift test --scratch-path /tmp/build
+swift test --package-path runner/GuestProtocol
+# without a local toolchain (mount the repository: the tests read runner/conformance/):
+docker run --rm -v "$PWD":/src -w /src swift:6.0-noble swift test --package-path runner/GuestProtocol --scratch-path /tmp/build
 ```
+
+`ConformanceTests` plays DeviceLab's shared conformance vectors (DeviceLab's `docs/api/guest-protocol-conformance/`)
+against the runner in-process: every `http` and `both` vector, gated on the capabilities `hello` lists, sent as raw
+HTTP bytes through `RPCHTTPConnection` (the code `LoopbackServer` runs) with a fake driver, so vectors that need a
+real UI check the shape built from the fake's snapshot. The vectors are a committed copy of DeviceLab commit
+`conformance/DEVICELAB_SHA`. To move to newer vectors, put the new full sha in that file and run
+`runner/scripts/fetch-conformance.sh`, which needs `GH_TOKEN` (DeviceLab's repository is private, so the
+raw.githubusercontent.com URLs its spec names answer 404 without credentials); it checks every file against the
+pinned tree's blob ids and rewrites `SHA256SUMS`. CI runs `fetch-conformance.sh --verify` before `swift test`.
 
 On a Mac, open `runner/DeviceLabRunner.xcodeproj`, or build and smoke-test from the command line:
 
