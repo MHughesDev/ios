@@ -40,8 +40,9 @@ public struct RPCRequest: Equatable {
         self.params = params
     }
 
-    /// Parses a request body and checks its envelope, in the order guest-protocol.md ("Messages") gives, before
-    /// authentication or anything else: (1) a body that is not JSON, not an object or without an integer `id`
+    /// Parses a request body and checks its envelope, in the order guest-protocol.md ("Messages") gives, before the
+    /// method or anything else (over HTTP only once the bearer header has authenticated the request; on a stream
+    /// before the `hello` token): (1) a body that is not JSON, not an object or without an integer `id`
     /// fails with `bad_params` and no id (sent as JSON null); (2) a `method` that is missing or not a string fails
     /// with `unknown_method` and the request's id; (3) a `params` that is present and not an object (`null`
     /// included) fails with `bad_params` and the request's id. Which method names exist is the dispatcher's call.
