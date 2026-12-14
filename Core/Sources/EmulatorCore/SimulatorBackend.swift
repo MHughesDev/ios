@@ -14,12 +14,15 @@ public struct BackendCatalog: Codable, Equatable, Sendable {
 public enum BackendError: Error, Equatable, CustomStringConvertible {
     case unknownSimulator(String)
     case unavailable(String)
+    /// The version guard for the private CoreSimulator API (`XcodeSupport`).
+    case unsupportedXcode(String)
     case failed(String)
 
     public var description: String {
         switch self {
         case .unknownSimulator(let udid): return "no simulator \(udid)"
         case .unavailable(let why): return "the simulator backend is unavailable: \(why)"
+        case .unsupportedXcode(let why): return "unsupported Xcode version: \(why)"
         case .failed(let why): return why
         }
     }
@@ -28,19 +31,36 @@ public enum BackendError: Error, Equatable, CustomStringConvertible {
 /// The one seam between the core and Apple's iOS Simulator. Every simulator lives in the emulator's private device
 /// set, boots headless and never opens Simulator.app (ADR-0030).
 ///
-/// The real backend (CoreSimulator through `simctl` and the private framework) is IOS-E2 and macOS only.
-/// Frame capture, input, app install and the runner bridge join this protocol with IOS-E2 and IOS-E3.
+/// `RealSimulatorBackend` is the real one (`xcrun simctl` for devices and apps, the `CoreSimulatorBridge` module for
+/// frames and input). `StubSimulatorBackend` boots nothing. The runner bridge (`guest_connect`) joins with IOS-E3.
 public protocol SimulatorBackend: Sendable {
     /// The models and runtimes this Mac can make simulators from.
     func catalog() async throws -> BackendCatalog
     /// Creates a simulator for the spec and returns its UDID.
     func create(name: String, spec: DeviceSpec) async throws -> String
-    /// Boots the simulator headless.
+    /// Boots the simulator headless, waits for the boot to finish, and starts the UI runner when the backend has one.
+    /// Booting a simulator that is already booted is not an error.
     func boot(udid: String) async throws
     func shutdown(udid: String) async throws
     /// Erases the simulator's contents and settings.
     func erase(udid: String) async throws
     func delete(udid: String) async throws
+
+    /// One look at how far the device has got (see `Readiness`). Does not wait.
+    func readiness(udid: String) async throws -> Readiness
+    /// Installs a simulator `.app` bundle.
+    func install(app: URL, udid: String) async throws
+    func launch(bundleID: String, udid: String) async throws
+    func terminate(bundleID: String, udid: String) async throws
+
+    /// The current screen.
+    func frame(udid: String, request: FrameRequest) async throws -> Frame
+    func touch(udid: String, phase: TouchPhase, x: Double, y: Double) async throws
+    func key(udid: String, usage: UInt32, down: Bool) async throws
+    func button(udid: String, button: HardwareButton, down: Bool) async throws
+
+    /// Where the device's UI runner listens, once it was started; nil without one.
+    func runnerEndpoint(udid: String) async -> RunnerEndpoint?
 }
 
 /// An in-memory backend for tests, Linux and the window before IOS-E2. It boots nothing.
@@ -51,6 +71,12 @@ public actor StubSimulatorBackend: SimulatorBackend {
         case shutdown(String)
         case erase(String)
         case delete(String)
+        case install(String)
+        case launch(String)
+        case terminate(String)
+        case touch(TouchPhase, Double, Double)
+        case key(UInt32, Bool)
+        case button(HardwareButton, Bool)
     }
 
     public static let defaultCatalog = BackendCatalog(
@@ -113,6 +139,49 @@ public actor StubSimulatorBackend: SimulatorBackend {
         booted.remove(udid)
         calls.append(.delete(udid))
     }
+
+    public func readiness(udid: String) async throws -> Readiness {
+        try check(udid)
+        return Readiness(stage: booted.contains(udid) ? .springBoard : .notBooted)
+    }
+
+    public func install(app: URL, udid: String) async throws {
+        try check(udid)
+        calls.append(.install(app.lastPathComponent))
+    }
+
+    public func launch(bundleID: String, udid: String) async throws {
+        try check(udid)
+        calls.append(.launch(bundleID))
+    }
+
+    public func terminate(bundleID: String, udid: String) async throws {
+        try check(udid)
+        calls.append(.terminate(bundleID))
+    }
+
+    /// A 1×1 JPEG-shaped payload: the stub has no screen.
+    public func frame(udid: String, request: FrameRequest) async throws -> Frame {
+        try check(udid)
+        return Frame(data: Data([0xFF, 0xD8, 0xFF, 0xD9]), format: request.format, width: 1, height: 1)
+    }
+
+    public func touch(udid: String, phase: TouchPhase, x: Double, y: Double) async throws {
+        try check(udid)
+        calls.append(.touch(phase, x, y))
+    }
+
+    public func key(udid: String, usage: UInt32, down: Bool) async throws {
+        try check(udid)
+        calls.append(.key(usage, down))
+    }
+
+    public func button(udid: String, button: HardwareButton, down: Bool) async throws {
+        try check(udid)
+        calls.append(.button(button, down))
+    }
+
+    public func runnerEndpoint(udid: String) async -> RunnerEndpoint? { nil }
 
     private func check(_ udid: String) throws {
         try takeFailure()

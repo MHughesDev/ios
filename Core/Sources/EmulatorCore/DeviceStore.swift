@@ -18,24 +18,7 @@ public struct DeviceStore: Sendable {
     }
 
     public static func defaultDirectory(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
-        if let home = environment["IOS_EMULATOR_HOME"], !home.isEmpty {
-            return URL(fileURLWithPath: home, isDirectory: true).appendingPathComponent("Devices", isDirectory: true)
-        }
-        #if os(macOS)
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return support.appendingPathComponent("iOS Emulator", isDirectory: true)
-            .appendingPathComponent("Devices", isDirectory: true)
-        #else
-        let base: URL
-        if let xdg = environment["XDG_DATA_HOME"], !xdg.isEmpty {
-            base = URL(fileURLWithPath: xdg, isDirectory: true)
-        } else {
-            base = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent(".local/share", isDirectory: true)
-        }
-        return base.appendingPathComponent("ios-emulator", isDirectory: true)
-            .appendingPathComponent("devices", isDirectory: true)
-        #endif
+        EmulatorPaths.current(environment: environment).devices
     }
 
     private func file(for id: UUID) -> URL {

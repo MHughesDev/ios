@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# A scripted stand-in for `xcrun`, for tests on Linux. It knows the few `xcrun simctl` and `xcrun xcodebuild`
+# commands the backend runs, keeps simulators as files in $FAKE_XCRUN_DIR/set-state, and appends every call to
+# $FAKE_XCRUN_DIR/log (one line, arguments separated by a tab). Knobs are files in $FAKE_XCRUN_DIR/config:
+#   xcode_version     the version `xcodebuild -version` prints (default 16.4)
+#   springboard       "never": SpringBoard never comes up
+#   runner_exit       a number: `xcodebuild test-without-building` prints a failure and exits with it
+#   fail_create       any text: `simctl create` fails with it
+set -u
+dir="${FAKE_XCRUN_DIR:?}"
+state="$dir/set-state"
+mkdir -p "$state" "$dir/config"
+printf '%s\n' "$(printf '%s\t' "$@")" >> "$dir/log"
+
+knob() { [ -f "$dir/config/$1" ] && cat "$dir/config/$1" || printf '%s' "${2:-}"; }
+field() { sed -n "s/^$2=//p" "$state/$1" | head -n 1; }
+setfield() { # udid key value
+  grep -v "^$2=" "$state/$1" > "$state/$1.tmp" || true
+  printf '%s=%s\n' "$2" "$3" >> "$state/$1.tmp"
+  mv "$state/$1.tmp" "$state/$1"
+}
+need() { # udid
+  if [ ! -f "$state/$1" ]; then printf 'Invalid device: %s\n' "$1" >&2; exit 164; fi
+}
+
+sub="${1:-}"; shift || true
+
+if [ "$sub" = xcodebuild ]; then
+  if [ "${1:-}" = "-version" ]; then
+    printf 'Xcode %s\nBuild version 16F6\n' "$(knob xcode_version 16.4)"
+    exit 0
+  fi
+  if [ "${1:-}" = "test-without-building" ]; then
+    code="$(knob runner_exit)"
+    if [ -n "$code" ]; then
+      printf 'xcodebuild: error: Unable to find a device matching the provided destination specifier\n' >&2
+      exit "$code"
+    fi
+    printf 'DEVICELAB_RUNNER_READY\n'
+    exec sleep 120
+  fi
+  exit 2
+fi
+
+if [ "$sub" != simctl ]; then echo "fake xcrun: unknown tool $sub" >&2; exit 127; fi
+if [ "${1:-}" != "--set" ]; then echo "fake xcrun: simctl was run without --set" >&2; exit 2; fi
+set_path="$2"; shift 2
+printf '%s\n' "$set_path" > "$dir/set-path"
+cmd="${1:-}"; shift || true
+
+case "$cmd" in
+  list)
+    what="${2:-}"
+    case "$what" in
+      runtimes)
+        cat <<'JSON'
+{"runtimes":[
+ {"identifier":"com.apple.CoreSimulator.SimRuntime.iOS-17-5","version":"17.5","name":"iOS 17.5","platform":"iOS","isAvailable":true},
+ {"identifier":"com.apple.CoreSimulator.SimRuntime.iOS-18-4","version":"18.4","name":"iOS 18.4","platform":"iOS","isAvailable":true},
+ {"identifier":"com.apple.CoreSimulator.SimRuntime.iOS-16-0","version":"16.0","name":"iOS 16.0","platform":"iOS","isAvailable":false},
+ {"identifier":"com.apple.CoreSimulator.SimRuntime.watchOS-11-4","version":"11.4","name":"watchOS 11.4","platform":"watchOS","isAvailable":true}
+]}
+JSON
+        ;;
+      devicetypes)
+        cat <<'JSON'
+{"devicetypes":[
+ {"identifier":"com.apple.CoreSimulator.SimDeviceType.iPhone-16","name":"iPhone 16","productFamily":"iPhone"},
+ {"identifier":"com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M2","name":"iPad Air 11-inch (M2)","productFamily":"iPad"},
+ {"identifier":"com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-10-46mm","name":"Apple Watch Series 10 (46mm)","productFamily":"Apple Watch"}
+]}
+JSON
+        ;;
+      devices)
+        printf '{"devices":{'
+        first=1
+        for rt in $(cat "$state"/* 2>/dev/null | sed -n 's/^runtime=//p' | sort -u); do
+          [ $first = 1 ] || printf ','
+          first=0
+          printf '"%s":[' "$rt"
+          sep=''
+          for f in "$state"/*; do
+            [ -f "$f" ] || continue
+            [ "$(sed -n 's/^runtime=//p' "$f")" = "$rt" ] || continue
+            printf '%s{"udid":"%s","name":"%s","state":"%s","isAvailable":true}' "$sep" "$(basename "$f")" \
+              "$(sed -n 's/^name=//p' "$f")" "$(sed -n 's/^state=//p' "$f")"
+            sep=','
+          done
+          printf ']'
+        done
+        printf '}}\n'
+        ;;
+      *) exit 2 ;;
+    esac
+    ;;
+  create)
+    fail="$(knob fail_create)"
+    if [ -n "$fail" ]; then printf '%s\n' "$fail" >&2; exit 1; fi
+    n=$(( $(ls "$state" | wc -l) + $(knob counter 0) + 1 ))
+    printf '%s' "$n" > "$dir/config/counter"
+    udid="$(printf '00000000-0000-0000-0000-%012d' "$n")"
+    printf 'name=%s\ntype=%s\nruntime=%s\nstate=Shutdown\n' "$1" "$2" "$3" > "$state/$udid"
+    printf '%s\n' "$udid"
+    ;;
+  boot)
+    need "$1"
+    if [ "$(field "$1" state)" = Booted ]; then
+      echo "An error was encountered processing the command (domain=com.apple.CoreSimulator.SimError, code=405):" >&2
+      echo "Unable to boot device in current state: Booted" >&2
+      exit 149
+    fi
+    setfield "$1" state Booted
+    ;;
+  bootstatus) need "$1" ;;
+  shutdown)
+    need "$1"
+    if [ "$(field "$1" state)" = Shutdown ]; then
+      echo "Unable to shutdown device in current state: Shutdown" >&2
+      exit 149
+    fi
+    setfield "$1" state Shutdown
+    ;;
+  erase)
+    need "$1"
+    if [ "$(field "$1" state)" = Booted ]; then
+      echo "Unable to erase contents and settings in current state: Booted" >&2
+      exit 159
+    fi
+    ;;
+  delete) need "$1"; rm -f "$state/$1" ;;
+  install|launch|terminate)
+    need "$1"
+    if [ "$(field "$1" state)" != Booted ]; then echo "Unable to $cmd in current state: Shutdown" >&2; exit 149; fi
+    ;;
+  spawn)
+    need "$1"
+    if [ "$(field "$1" state)" != Booted ]; then echo "Unable to spawn in current state: Shutdown" >&2; exit 149; fi
+    printf 'PID\tStatus\tLabel\n'
+    printf '120\t0\tcom.apple.backboardd\n'
+    if [ "$(knob springboard)" != never ]; then printf '121\t0\tUIKitApplication:com.apple.springboard[0x1]\n'; fi
+    ;;
+  io)
+    need "$1"
+    # `io <udid> screenshot --type=<jpeg|png> -`
+    case "$3" in
+      --type=png) printf '\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x04\x00\0\0\x08\x00\x08\x06\0\0\0' ;;
+      *) printf '\xff\xd8\xff\xc0\x00\x11\x08\x00\x10\x00\x08\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01\xff\xd9' ;;
+    esac
+    ;;
+  *) echo "fake xcrun: unknown simctl command $cmd" >&2; exit 2 ;;
+esac

@@ -28,7 +28,7 @@ jobs:
           test "$status" -eq 69
   app-macos:
     # The SwiftUI app target (App/IOSEmulator.xcodeproj), with the same Xcode as the runner release. Build only:
-    # nothing boots a simulator yet.
+    # CI boots no simulator (the real-Mac check is a person's, see README).
     runs-on: macos-15
     timeout-minutes: 30
     env:
@@ -41,7 +41,12 @@ jobs:
         run: |
           sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
           xcodebuild -version
+      - name: Build the CoreSimulator bridge
+        # The only module that uses CoreSimulator's private API. It compiles to nothing on Linux.
+        run: swift build --package-path Core --target CoreSimulatorBridge
       - name: Test the core on macOS
+        # Also runs the bridge's tests: the Xcode version guard, loading the private frameworks on this Xcode, and real
+        # `simctl` create and delete in a private device set.
         run: swift test --package-path Core
       - name: Build the app
         run: |
