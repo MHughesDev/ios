@@ -50,7 +50,7 @@ public actor RealSimulatorBackend: SimulatorBackend {
     /// optional: without one, devices are ready at SpringBoard.
     public static func runnerSetup(
         paths: EmulatorPaths = .current(), environment: [String: String] = ProcessInfo.processInfo.environment,
-        resources: URL? = Bundle.main.resourceURL, checkout: URL? = nil, probe: any RunnerProbe = HTTPRunnerProbe()
+        resources: URL? = RunnerArtifact.bundleResources(), checkout: URL? = nil, probe: any RunnerProbe = HTTPRunnerProbe()
     ) -> Result<RunnerSetup, RunnerArtifactError> {
         do {
             let artifact = try RunnerArtifact.locate(

@@ -117,6 +117,22 @@ public struct RunnerArtifact: Equatable, Sendable {
         return x == y ? a < b : y.lexicographicallyPrecedes(x)
     }
 
+    /// The running app bundle's `Contents/Resources`. The headless `ios-emulator` lives in the bundle's
+    /// `Contents/MacOS` (where DeviceLab looks for it), and a bare executable may not get a main bundle from
+    /// Foundation, so the directory is also found from the executable's own path.
+    public static func bundleResources(
+        mainBundleResources: URL? = Bundle.main.resourceURL, executable: URL? = Bundle.main.executableURL
+    ) -> URL? {
+        if let mainBundleResources { return mainBundleResources }
+        guard let executable else { return nil }
+        let macOS = executable.resolvingSymlinksInPath().deletingLastPathComponent()
+        let contents = macOS.deletingLastPathComponent()
+        guard macOS.lastPathComponent == "MacOS", contents.lastPathComponent == "Contents",
+            contents.deletingLastPathComponent().pathExtension == "app"
+        else { return nil }
+        return contents.appendingPathComponent("Resources", isDirectory: true)
+    }
+
     public static func locate(
         environment: [String: String] = ProcessInfo.processInfo.environment,
         paths: EmulatorPaths = .current(),

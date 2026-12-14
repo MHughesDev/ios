@@ -1,0 +1,109 @@
+name: Package
+# Builds the release files: the iOS Emulator dmg (app, headless ios-emulator inside the bundle, the UI runner build in
+# Resources/Runner), the runner archive and the sha256 checksums, and checks them. Reusable: release.yml calls it on a
+# tag or a dispatch, and check.yml calls it on every pull request, so "a dmg is produced and the checksums verify" is
+# shown before a tag. It publishes nothing; the files are the `release-files` artifact.
+#
+# Signing and notarisation are optional. They switch on only when the secrets exist; without them the dmg is ad-hoc
+# signed and the build still passes:
+#   MACOS_CERTIFICATE (base64 .p12 of a Developer ID Application certificate), MACOS_CERTIFICATE_PASSWORD,
+#   MACOS_SIGN_IDENTITY (e.g. "Developer ID Application: Name (TEAMID)"), and for notarisation APPLE_ID, APPLE_TEAM_ID,
+#   APPLE_APP_PASSWORD (an app-specific password).
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The release tag (v<version>) the sources must match; empty skips the check
+        required: false
+        default: ''
+        type: string
+    secrets:
+      MACOS_CERTIFICATE: { required: false }
+      MACOS_CERTIFICATE_PASSWORD: { required: false }
+      MACOS_SIGN_IDENTITY: { required: false }
+      APPLE_ID: { required: false }
+      APPLE_TEAM_ID: { required: false }
+      APPLE_APP_PASSWORD: { required: false }
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      XCODE_VERSION: '16.4'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+      - name: Check the version
+        id: version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          version="$(scripts/check-version.sh ${TAG:+"$TAG"})"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "runner=$(tr -d '[:space:]' < runner/VERSION)" >> "$GITHUB_OUTPUT"
+      - name: Build the runner archive
+        # The existing runner release build and verifier, reused as they are (runner-release.yml).
+        run: |
+          python3 -m unittest discover -s runner/tests
+          runner/scripts/build-release.sh "${{ steps.version.outputs.runner }}"
+          name="devicelab-ios-runner-${{ steps.version.outputs.runner }}-iphonesimulator"
+          python3 runner/scripts/verify-release.py "runner/dist/$name.zip" --version "${{ steps.version.outputs.runner }}"
+          mkdir -p dist
+          cp "runner/dist/$name.zip" "runner/dist/$name.zip.sha256" dist/
+      - name: Import the signing certificate
+        id: signing
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+        run: |
+          if [[ -z "$MACOS_CERTIFICATE" || -z "$MACOS_SIGN_IDENTITY" ]]; then
+            echo "No signing secrets: the dmg will be ad-hoc signed and not notarised."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password="$(openssl rand -hex 16)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$MACOS_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - name: Build the dmg
+        env:
+          SIGN_IDENTITY: ${{ steps.signing.outputs.signed == 'true' && secrets.MACOS_SIGN_IDENTITY || '' }}
+          NOTARY_APPLE_ID: ${{ steps.signing.outputs.signed == 'true' && secrets.APPLE_ID || '' }}
+          NOTARY_TEAM_ID: ${{ steps.signing.outputs.signed == 'true' && secrets.APPLE_TEAM_ID || '' }}
+          NOTARY_PASSWORD: ${{ steps.signing.outputs.signed == 'true' && secrets.APPLE_APP_PASSWORD || '' }}
+        run: |
+          scripts/package-dmg.sh --runner "dist/devicelab-ios-runner-${{ steps.version.outputs.runner }}-iphonesimulator.zip"
+      - name: Verify the dmg
+        run: scripts/verify-dmg.sh "dist/iOS-Emulator-${{ steps.version.outputs.version }}.dmg" --runner-version "${{ steps.version.outputs.runner }}"
+      - name: Write and verify the checksums
+        run: |
+          scripts/make-checksums.sh dist
+          {
+            echo "### Release files"
+            echo
+            echo '```'
+            cat dist/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the release files
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-files
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14

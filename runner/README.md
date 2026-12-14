@@ -26,7 +26,7 @@ opened in Xcode. See [Unverified](#unverified).
 | `RunnerUITests/` | The UI-testing bundle: `DeviceLabRunnerTests.testServe` (the long-running test), `LoopbackServer` (Network.framework `NWListener` on 127.0.0.1), and `XCUIDriver` (the `RunnerDriver` over `XCUIApplication`). |
 | `RunnerHost/` | A blank SwiftUI app. Xcode needs a target application for a UI-testing bundle. DeviceLab never drives it. |
 | `DeviceLabRunner.xcodeproj` | Hand-written project, one shared scheme `DeviceLabRunner`. Links `GuestProtocol` as a local package. Xcode 15 or later. |
-| `scripts/build-release.sh` | Builds the release archive DeviceLab pins. |
+| `scripts/build-release.sh` | Builds the release archive the app release bundles. |
 | `scripts/verify-release.py` | Checks an archive: its `.sha256`, its layout, its manifest and its `.xctestrun`. Tested in `tests/` on any OS. |
 | `scripts/run-local.sh` | Manual smoke test on a Mac against a booted simulator. |
 | `scripts/fetch-conformance.sh` | Fetches DeviceLab's conformance vectors at the pinned commit into `conformance/v1/` (`--verify`: check the committed copy offline). |
@@ -199,9 +199,9 @@ manifest.json                      # see below
 
 Versions follow semver, with the protocol in mind. A patch release fixes the runner. A minor release adds
 capabilities, which DeviceLab discovers through `hello`. A new protocol version is a major release. Releases are
-tagged `runner-v<version>`, and the zip and its `.sha256` are attached to the GitHub release. DeviceLab pins the url
-and sha256 in the `ios_sim` engine's `components.json` and installs the archive with its `python:` installer hook
-(ADR-0029, decision 5). A runner release reaches users only when DeviceLab bumps that pin.
+tagged `runner-v<version>`, and the zip and its `.sha256` are attached to the GitHub release. The iOS Emulator carries
+the runner itself (ADR-0030): the app release builds this archive and puts it in the app bundle, so DeviceLab gets
+the runner through the emulator and pins nothing for it. A runner release reaches users in the next app release.
 
 `scripts/verify-release.py <zip> [--version X.Y.Z]` checks an archive and the `.sha256` beside it: one top-level
 folder named after the zip, the files above, the manifest fields, and a `.xctestrun` that finds the products
@@ -222,16 +222,16 @@ The **Runner release** workflow (`.github/workflows/runner-release.yml`) builds 
 4. It creates the GitHub release `runner-v<version>` with the zip and its `.sha256` attached. The release notes and
    the run's summary show the asset url and the sha256. Re-running the workflow for a version that already has a
    release replaces its two assets (`gh release upload --clobber`), which changes the sha256: do that only before
-   DeviceLab pins it.
+   the app release bundles it.
 
 The smoke test boots an iPhone simulator from the runner image's default device set, unpacks the archive, starts it
 the way DeviceLab does (`xcodebuild test-without-building` with the `TEST_RUNNER_` variables), and checks that
 `hello` answers with `devicelab-guest/1` and the release version, that `health` is ok, and that a request without
 the token gets HTTP 401. It is `continue-on-error: true` until it has passed on a hosted runner: a failure leaves a
 warning, is named in the release notes, and keeps the `xcodebuild` log as the `runner-smoke-log` artifact, but does
-not block the release. Read it before DeviceLab pins that archive.
+not block the release. Read it before an app release bundles that archive.
 
-### How DeviceLab pins a release
+### Release assets
 
 Each release has two assets, at fixed urls:
 
@@ -240,12 +240,10 @@ https://github.com/MHughesDev/ios/releases/download/runner-v<version>/devicelab-
 https://github.com/MHughesDev/ios/releases/download/runner-v<version>/devicelab-ios-runner-<version>-iphonesimulator.zip.sha256
 ```
 
-The `.sha256` file is one line, `<sha256>  <file name>`, the output of `shasum -a 256`. DeviceLab's change that bumps
-the pin puts the zip's url and that sha256 in the runner entry of `apps/api/app/engines/ios_sim/components.json`
-(for the `macos-*` platforms), next to its `python:` installer hook, and sets the entry's `version`. DeviceLab's
-component installer checks the sha256 of what it downloads. The runner entry and its hook belong to DeviceLab (plan
-item DL-13); this repository only publishes the archive. Before bumping, check that the manifest's `protocol` is the
-one DeviceLab speaks and that its `min_ios` and `xcode` suit DeviceLab's pinned Xcode.
+The `.sha256` file is one line, `<sha256>  <file name>`, the output of `shasum -a 256`. The app release
+(`release.yml`, see the repository README) rebuilds the archive with the same script and verifier, puts it in
+`iOS Emulator.app/Contents/Resources/Runner`, and attaches the zip and its checksums to the app's release too.
+DeviceLab's `ios_sim` engine is parked (ADR-0030) and no longer pins the runner.
 
 ## Development
 

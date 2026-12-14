@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the release archive of the iOS UI runner that DeviceLab pins in the ios_sim engine's components.json:
+# Builds the release archive of the iOS UI runner that the iOS Emulator app release bundles:
 #   dist/devicelab-ios-runner-<version>-iphonesimulator.zip (+ .sha256)
 # containing DeviceLabRunner.xctestrun, Release-iphonesimulator/ (RunnerUITests-Runner.app, RunnerHost.app) and
 # manifest.json. Simulator build only (arm64 + x86_64), ad hoc signed. Needs macOS with Xcode 15 or later.

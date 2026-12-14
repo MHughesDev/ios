@@ -22,6 +22,9 @@ struct IOSEmulatorApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { UpdateNotice.run() }
+            }
             CommandGroup(after: .windowArrangement) {
                 OpenExtendedControlsButton()
                 OpenDevicesButton()
