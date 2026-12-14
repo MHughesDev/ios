@@ -100,9 +100,10 @@ final class DeviceManagerController: ObservableObject {
 /// window both use these, so a rename or a delete in one is heard by the other (IOS-E6 left each with a manager of its
 /// own, and the phone window never learned of either).
 enum SharedDevices {
-    static let manager = DeviceManager(store: .userDefault(), backend: SimulatorBridge.makeBackend())
+    static let store = DeviceStore.userDefault()
+    static let manager = DeviceManager(store: store, backend: SimulatorBridge.makeBackend())
     static let observer: DeviceStoreObserver = {
-        let watcher = DeviceStoreObserver(store: manager.store)
+        let watcher = DeviceStoreObserver(store: store)
         Task { await watcher.start() }
         return watcher
     }()
