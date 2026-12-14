@@ -32,7 +32,7 @@ public enum BackendError: Error, Equatable, CustomStringConvertible {
 /// set, boots headless and never opens Simulator.app (ADR-0030).
 ///
 /// `RealSimulatorBackend` is the real one (`xcrun simctl` for devices and apps, the `CoreSimulatorBridge` module for
-/// frames and input). `StubSimulatorBackend` boots nothing. The runner bridge (`guest_connect`) joins with IOS-E3.
+/// frames and input). `StubSimulatorBackend` boots nothing. `guest_connect` (IOS-E3) bridges to `runnerEndpoint`.
 public protocol SimulatorBackend: Sendable {
     /// The models and runtimes this Mac can make simulators from.
     func catalog() async throws -> BackendCatalog
@@ -40,7 +40,11 @@ public protocol SimulatorBackend: Sendable {
     func create(name: String, spec: DeviceSpec) async throws -> String
     /// Boots the simulator headless, waits for the boot to finish, and starts the UI runner when the backend has one.
     /// Booting a simulator that is already booted is not an error.
-    func boot(udid: String) async throws
+    ///
+    /// `guestToken` is the device's guest token (`devicelab-emu/1`, "The guest token"): DeviceLab chose it, and the
+    /// backend provisions it into the UI runner's launch environment, so DeviceLab authenticates to the runner with it.
+    /// Without one the backend makes its own.
+    func boot(udid: String, guestToken: String?) async throws
     func shutdown(udid: String) async throws
     /// Erases the simulator's contents and settings.
     func erase(udid: String) async throws
@@ -58,9 +62,17 @@ public protocol SimulatorBackend: Sendable {
     func touch(udid: String, phase: TouchPhase, x: Double, y: Double) async throws
     func key(udid: String, usage: UInt32, down: Bool) async throws
     func button(udid: String, button: HardwareButton, down: Bool) async throws
+    /// Puts text on the simulator's pasteboard, for what the HID keyboard cannot type (characters outside the US layout).
+    func pasteboard(udid: String, text: String) async throws
 
     /// Where the device's UI runner listens, once it was started; nil without one.
     func runnerEndpoint(udid: String) async -> RunnerEndpoint?
+}
+
+extension SimulatorBackend {
+    public func boot(udid: String) async throws {
+        try await boot(udid: udid, guestToken: nil)
+    }
 }
 
 /// An in-memory backend for tests, Linux and the window before IOS-E2. It boots nothing.
@@ -77,6 +89,7 @@ public actor StubSimulatorBackend: SimulatorBackend {
         case touch(TouchPhase, Double, Double)
         case key(UInt32, Bool)
         case button(HardwareButton, Bool)
+        case pasteboard(String)
     }
 
     public static let defaultCatalog = BackendCatalog(
@@ -116,7 +129,7 @@ public actor StubSimulatorBackend: SimulatorBackend {
         return udid
     }
 
-    public func boot(udid: String) async throws {
+    public func boot(udid: String, guestToken: String?) async throws {
         try check(udid)
         booted.insert(udid)
         calls.append(.boot(udid))
@@ -179,6 +192,11 @@ public actor StubSimulatorBackend: SimulatorBackend {
     public func button(udid: String, button: HardwareButton, down: Bool) async throws {
         try check(udid)
         calls.append(.button(button, down))
+    }
+
+    public func pasteboard(udid: String, text: String) async throws {
+        try check(udid)
+        calls.append(.pasteboard(text))
     }
 
     public func runnerEndpoint(udid: String) async -> RunnerEndpoint? { nil }

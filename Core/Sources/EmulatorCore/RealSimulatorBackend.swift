@@ -83,11 +83,11 @@ public actor RealSimulatorBackend: SimulatorBackend {
         try await simctl.create(name: name, deviceType: spec.model.identifier, runtime: spec.runtime.identifier)
     }
 
-    public func boot(udid: String) async throws {
+    public func boot(udid: String, guestToken: String?) async throws {
         try await simctl.boot(udid)
         try await simctl.bootstatus(udid, timeout: bootTimeout)
         guard let setup = runnerSetup else { return }
-        try await startRunner(udid: udid, setup: setup)
+        try await startRunner(udid: udid, setup: setup, token: guestToken)
     }
 
     public func shutdown(udid: String) async throws {
@@ -141,10 +141,10 @@ public actor RealSimulatorBackend: SimulatorBackend {
     /// Risk (runner/README.md, "Device sets"): `xcodebuild -destination id=` resolves devices in CoreSimulator's
     /// default set, so it may not find a simulator in the private set. Then `xcodebuild` exits at once and
     /// `readiness` reports its output, and the device is quarantined.
-    private func startRunner(udid: String, setup: RunnerSetup) async throws {
+    private func startRunner(udid: String, setup: RunnerSetup, token: String?) async throws {
         stopRunner(udid)
         for app in try setup.launcher.artifact.apps() { try await simctl.install(app: app, udid: udid) }
-        let endpoint = RunnerEndpoint(port: try LoopbackPort.free(), token: RunnerToken.make())
+        let endpoint = RunnerEndpoint(port: try LoopbackPort.free(), token: token ?? RunnerToken.make())
         let xctestrun = try setup.launcher.writePrivateXCTestRun(udid: udid, endpoint: endpoint)
         let process = try commandRunner.start(
             xcrun, arguments: setup.launcher.xcodebuildArguments(xctestrun: xctestrun, udid: udid), environment: nil)
@@ -184,6 +184,10 @@ public actor RealSimulatorBackend: SimulatorBackend {
 
     public func button(udid: String, button: HardwareButton, down: Bool) async throws {
         try await session(udid).button(button, down: down)
+    }
+
+    public func pasteboard(udid: String, text: String) async throws {
+        try await simctl.pasteboardCopy(udid, text: text)
     }
 
     private func session(_ udid: String) async throws -> any SimulatorIOSession {

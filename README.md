@@ -46,11 +46,12 @@ The app cannot be built on Linux; CI builds it on a macOS runner.
 ## Headless mode
 
 ```sh
-ios-emulator --version     # ios-emulator 0.1.0 devicelab-emu/1 (not implemented)
-ios-emulator --headless    # exits 69: the control endpoint is not implemented yet
+ios-emulator --version     # ios-emulator 0.1.0 devicelab-emu/1
+ios-emulator --protocols   # {"name":...,"protocols":["devicelab-emu/1"]}
+ios-emulator --headless --data-dir D   # serves devicelab-emu/1 on 127.0.0.1; token from DEVICELAB_EMU_TOKEN or --token-file; exits 2 without one
 ```
 
-Headless mode will serve DeviceLab's host contract, `devicelab-emu/1`: loopback only, a per-run token, JSON lines.
+Headless mode serves DeviceLab's host contract, `devicelab-emu/1`: loopback only, a per-run token, JSON lines.
 That protocol is being specified in DeviceLab (`docs/api/emulator-protocol.md`, plan item DL-E1); this repository
 implements it in IOS-E3 against the conformance vectors DeviceLab publishes. Until then `EmulatorControlServer` is a
 named stub.
