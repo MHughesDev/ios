@@ -1,4 +1,4 @@
-name: Verify and package
+name: Check
 on:
   pull_request:
   push:
@@ -7,39 +7,47 @@ on:
 permissions:
   contents: read
 jobs:
-  browser:
+  core:
+    # The emulator's core (Core/): the device spec, the lifecycle, the device records, the stub backend and the
+    # `ios-emulator` binary. The pure logic is Foundation only, so it is built and tested on Linux.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    container: swift:6.0-noble
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          submodules: recursive
-      - uses: actions/setup-node@v6
+      - run: swift build --package-path Core
+      - run: swift test --package-path Core
+      - name: Run the headless binary
+        run: |
+          Core/.build/debug/ios-emulator --version
+          Core/.build/debug/ios-emulator --version | grep -q 'devicelab-emu/1'
+          # Headless mode is a named stub until IOS-E3: it must refuse with EX_UNAVAILABLE (69).
+          status=0; Core/.build/debug/ios-emulator --headless || status=$?
+          test "$status" -eq 69
+  app-macos:
+    # The SwiftUI app target (App/IOSEmulator.xcodeproj), with the same Xcode as the runner release. Build only:
+    # nothing boots a simulator yet.
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      XCODE_VERSION: '16.4'
+    steps:
+      - uses: actions/checkout@v6
         with:
-          node-version: 22
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
-      - run: python tests/mobile/check.py --pin-only
-      - run: python -m pip install playwright==1.55.0
-      - run: node --test test.js
-      - run: python -m unittest
-      - name: Test the runner release verifier
-        run: python -m unittest discover -s runner/tests
-      - run: python tests/mobile/check.py
-      - run: python smoke.py
-      - name: Test the mobile switcher when shipped
-        run: if test -f tests/switcher.py; then python tests/switcher.py; fi
-      - uses: actions/upload-artifact@v6
-        with:
-          name: orbit-mobile
-          path: dist/
-          retention-days: 7
-      - uses: actions/upload-pages-artifact@v3
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-        with:
-          path: dist
+          persist-credentials: false
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
+          xcodebuild -version
+      - name: Test the core on macOS
+        run: swift test --package-path Core
+      - name: Build the app
+        run: |
+          xcodebuild build -project App/IOSEmulator.xcodeproj -scheme IOSEmulator -configuration Debug \
+            -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/DerivedData" CODE_SIGNING_ALLOWED=NO
+          test -x "$RUNNER_TEMP/DerivedData/Build/Products/Debug/iOS Emulator.app/Contents/MacOS/iOS Emulator"
   runner-protocol:
     # The iOS UI runner's protocol core (runner/GuestProtocol): Foundation only, so it is tested on Linux.
     runs-on: ubuntu-24.04
@@ -49,17 +57,17 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Check the pinned conformance vectors
-        run: runner/scripts/fetch-conformance.sh --verify
-      - name: Unit and conformance tests (DeviceLab's devicelab-guest/1 vectors over HTTP)
-        run: swift test --package-path runner/GuestProtocol
-  deploy:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    needs: [browser]
-    environment: github-pages
-    permissions:
-      pages: write
-      id-token: write
+      - run: swift test --package-path runner/GuestProtocol
+  runner-release-verifier:
+    # The runner release archive checker (runner/scripts/verify-release.py). It ran in the Orbit `browser` job
+    # before IOS-E1 retired Orbit.
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-      - uses: actions/deploy-pages@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s runner/tests

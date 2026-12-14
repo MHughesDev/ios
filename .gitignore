@@ -1,3 +1,9 @@
+.build/
+.swiftpm/
+build/
+DerivedData/
+xcuserdata/
+*.xcworkspace/xcuserdata/
 dist/
 __pycache__/
 .venv/
