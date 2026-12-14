@@ -61,6 +61,8 @@ jobs:
             --render-screenshots "$RUNNER_TEMP/screenshots"
           ls -l "$RUNNER_TEMP/screenshots"
           test "$(ls "$RUNNER_TEMP/screenshots"/*.png | wc -l)" -ge 12
+          { echo "### Phone window screenshots"; for f in "$RUNNER_TEMP/screenshots"/*.png; do echo "- \`$(basename "$f")\`"; done; \
+            echo "Download the \`phone-window-screenshots\` artifact to see them."; } >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the screenshots
         if: always()
         uses: actions/upload-artifact@v6
