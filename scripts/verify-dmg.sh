@@ -47,4 +47,4 @@ out="$(mktemp -d)"
 "$app/Contents/MacOS/iOS Emulator" --render-screenshots "$out"
 test "$(ls "$out"/*.png | wc -l)" -ge 1
 rm -rf "$out"
-echo "dmg ok: $dmg ($expected)"
+echo "dmg ok: $dmg ($expected, headless at Contents/MacOS/ios-emulator)"
