@@ -108,6 +108,14 @@ public actor RealSimulatorBackend: SimulatorBackend {
         try await simctl.delete(udid)
     }
 
+    public func rename(udid: String, name: String) async throws {
+        try await simctl.rename(udid, name: name)
+    }
+
+    public func clone(udid: String, name: String) async throws -> String {
+        try await simctl.clone(udid, name: name)
+    }
+
     // MARK: Readiness
 
     public func readiness(udid: String) async throws -> Readiness {

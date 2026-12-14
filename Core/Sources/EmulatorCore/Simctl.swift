@@ -111,6 +111,21 @@ public struct Simctl: Sendable {
         try await run(["delete", udid], timeout: 120, udid: udid)
     }
 
+    /// `simctl rename`: works while the simulator is booted.
+    public func rename(_ udid: String, name: String) async throws {
+        try await run(["rename", udid, name], timeout: 60, udid: udid)
+    }
+
+    /// `simctl clone`: the simulator must be shut down. Prints the copy's UDID.
+    public func clone(_ udid: String, name: String) async throws -> String {
+        let result = try await run(["clone", udid, name], timeout: 600, udid: udid)
+        let copy = result.out.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard UUID(uuidString: copy) != nil else {
+            throw BackendError.failed("simctl clone printed no UDID: \(copy.prefix(200))")
+        }
+        return copy
+    }
+
     // MARK: Apps
 
     public func install(app: URL, udid: String) async throws {

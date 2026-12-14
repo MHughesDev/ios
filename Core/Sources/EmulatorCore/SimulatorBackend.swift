@@ -49,6 +49,11 @@ public protocol SimulatorBackend: Sendable {
     /// Erases the simulator's contents and settings.
     func erase(udid: String) async throws
     func delete(udid: String) async throws
+    /// Renames the simulator (the name `simctl list` shows). Works while it is booted.
+    func rename(udid: String, name: String) async throws
+    /// Copies a shut-down simulator, its apps and data included, under a new name and returns the copy's UDID.
+    /// The copy is in the same device set and shut down. Cloning a booted simulator fails.
+    func clone(udid: String, name: String) async throws -> String
 
     /// One look at how far the device has got (see `Readiness`). Does not wait.
     func readiness(udid: String) async throws -> Readiness
@@ -111,6 +116,9 @@ public actor StubSimulatorBackend: SimulatorBackend {
         case shutdown(String)
         case erase(String)
         case delete(String)
+        case rename(String, String)
+        /// The source UDID and the copy's UDID.
+        case clone(String, String)
         case install(String)
         case launch(String)
         case terminate(String)
@@ -194,6 +202,23 @@ public actor StubSimulatorBackend: SimulatorBackend {
         simulators.remove(udid)
         booted.remove(udid)
         calls.append(.delete(udid))
+    }
+
+    public func rename(udid: String, name: String) async throws {
+        try check(udid)
+        calls.append(.rename(udid, name))
+    }
+
+    public func clone(udid: String, name: String) async throws -> String {
+        try check(udid)
+        guard !booted.contains(udid) else {
+            throw BackendError.failed("simctl clone failed: Unable to clone device in current state: Booted")
+        }
+        counter += 1
+        let copy = String(format: "00000000-0000-0000-0000-%012d", counter)
+        simulators.insert(copy)
+        calls.append(.clone(udid, copy))
+        return copy
     }
 
     public func readiness(udid: String) async throws -> Readiness {

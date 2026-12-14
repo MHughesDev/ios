@@ -221,6 +221,38 @@ public actor DeviceManager {
         }
     }
 
+    /// Renames the device and its simulator. Works in any state a person can see the device in.
+    @discardableResult
+    public func rename(_ id: UUID, to name: String) async throws -> DeviceRecord {
+        var record = try device(id)
+        guard DeviceAction.available(in: record.state).contains(.rename) else {
+            throw DeviceManagementError.notAllowed("A device that is \(record.state.rawValue) cannot be renamed.")
+        }
+        let name = try DeviceNaming.validate(name)
+        if let udid = record.simulatorUDID { try await backend.rename(udid: udid, name: name) }
+        record.name = name
+        try store.save(record)
+        return record
+    }
+
+    /// Copies a stopped device: a new simulator with the same apps and data, the same spec, in `stopped`. The copy
+    /// is the person's own (it has no `devicelab-emu/1` identity) and gets its own guest token when it is started.
+    @discardableResult
+    public func duplicate(_ id: UUID, name: String? = nil) async throws -> DeviceRecord {
+        let source = try device(id)
+        guard source.state == .stopped else {
+            throw DeviceManagementError.notAllowed(
+                "Stop the device first: only a stopped device can be duplicated (it is \(source.state.rawValue)).")
+        }
+        let copyName = try name.map(DeviceNaming.validate)
+            ?? DeviceNaming.copyName(of: source.name, existing: try store.list().map(\.name))
+        let copyUDID = try await backend.clone(udid: try udid(source), name: copyName)
+        var record = DeviceRecord(name: copyName, spec: source.spec, simulatorUDID: copyUDID)
+        try store.save(record)
+        observer?(.state(record: record, previous: nil, reason: nil))
+        return try apply(.created, to: &record)
+    }
+
     /// Deletes the simulator and the record.
     public func delete(_ id: UUID) async throws {
         var record = try device(id)
