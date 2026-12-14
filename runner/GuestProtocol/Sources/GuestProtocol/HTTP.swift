@@ -208,18 +208,19 @@ public struct RPCHTTPRouter {
         guard request.method == "POST" else {
             return .respond(.text(405, "use POST", close: !request.keepAlive))
         }
-        // The envelope is checked before authentication (guest-protocol.md, "Messages"): a request whose envelope is
-        // wrong gets its protocol error with status 200 whatever its header says.
-        let parsed = RPCRequest.parse(request.body)
-        if case .failure = parsed { return .dispatch(parsed) }
+        // Over HTTP the bearer comes first (guest-protocol.md, "iOS: HTTP on loopback"): a request without a valid
+        // header gets 401 whatever its body holds, an unreadable one included, and its envelope is never checked.
+        // The body is read only for the integer id the 401 body echoes (null when it has none).
         guard let auth = request.headers["authorization"], auth.hasPrefix("Bearer "),
               tokenMatches(String(auth.dropFirst("Bearer ".count)).trimmingCharacters(in: .whitespaces))
         else {
             let error = GuestError(.unauthorized, "missing or wrong Authorization: Bearer token")
-            return .respond(HTTPResponse(status: 401, body: RPCResponse.error(id: id(parsed), error).encoded(),
+            let rid = RPCHTTPRouter.requestID(request.body)
+            return .respond(HTTPResponse(status: 401, body: RPCResponse.error(id: rid, error).encoded(),
                                          close: !request.keepAlive))
         }
-        return .dispatch(parsed)
+        // Only an authenticated request gets the envelope checks; their errors are protocol responses (status 200).
+        return .dispatch(RPCRequest.parse(request.body))
     }
 
     /// The 200 response that carries a JSON response body.
@@ -251,6 +252,12 @@ public struct RPCHTTPRouter {
             }
             return response(value, for: request)
         }
+    }
+
+    /// The integer `id` of an unauthenticated body, for its 401 response only; nil (JSON null) when it has none.
+    static func requestID(_ body: Data) -> Int? {
+        guard let value = try? JSON.decode(body), let obj = value.objectValue else { return nil }
+        return obj["id"]?.intValue
     }
 
     private func id(_ parsed: Result<RPCRequest, RPCFailure>) -> Int? {

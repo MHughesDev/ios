@@ -88,11 +88,46 @@ final class HTTPTests: XCTestCase {
         let r = host.send(raw: FakeHost.post(Data("nope".utf8)))
         XCTAssertEqual(r.first?.status, 200)
         XCTAssertEqual(try JSON.decode(r.first!.body).errorCode, "bad_params")
-        // The envelope is checked before authentication (guest-protocol.md, "Messages").
-        let unauthed = host.send(raw: FakeHost.post(Data("nope".utf8), bearer: nil))
-        XCTAssertEqual(unauthed.first?.status, 200)
-        XCTAssertEqual(try JSON.decode(unauthed.first!.body),
+    }
+
+    // Over HTTP the bearer is checked before the body is parsed (guest-protocol.md, "iOS: HTTP on loopback").
+
+    func testUnreadableBodyWithoutBearerIs401() {
+        let (host, _) = makeHost()
+        let r = host.send(raw: FakeHost.post(Data("{not json".utf8), bearer: nil))
+        XCTAssertEqual(r.first?.status, 401)
+        XCTAssertEqual(try JSON.decode(r.first!.body),
+                       ["id": nil, "error": ["code": "unauthorized",
+                                             "message": "missing or wrong Authorization: Bearer token"]])
+    }
+
+    func testUnreadableBodyWithWrongBearerIs401() {
+        let (host, _) = makeHost()
+        let r = host.send(raw: FakeHost.post(Data("{not json".utf8), bearer: "not-the-token-0123456789"))
+        XCTAssertEqual(r.first?.status, 401)
+        let body = String(decoding: r.first!.body, as: UTF8.self)
+        XCTAssertFalse(body.contains("not-the-token-0123456789"))
+        XCTAssertEqual(try JSON.decode(r.first!.body),
+                       ["id": nil, "error": ["code": "unauthorized",
+                                             "message": "missing or wrong Authorization: Bearer token"]])
+    }
+
+    func testUnreadableBodyWithValidBearerIsBadParamsWithNullID() {
+        let (host, _) = makeHost()
+        let r = host.send(raw: FakeHost.post(Data("{not json".utf8)))
+        XCTAssertEqual(r.first?.status, 200)
+        XCTAssertEqual(try JSON.decode(r.first!.body),
                        ["id": nil, "error": ["code": "bad_params", "message": "the body is not a JSON object"]])
+    }
+
+    func testMalformedEnvelopeWithoutBearerIs401NotItsEnvelopeError() {
+        let (host, _) = makeHost()
+        // A missing method would be unknown_method and params: null bad_params, but only once authenticated.
+        for body in [#"{"id":3}"#, #"{"id":3,"method":"health","params":null}"#] {
+            let r = host.send(raw: FakeHost.post(Data(body.utf8), bearer: nil))
+            XCTAssertEqual(r.first?.status, 401, body)
+            XCTAssertEqual(try JSON.decode(r.first!.body).errorCode, "unauthorized", body)
+        }
     }
 
     func testResponseSerialization() {
