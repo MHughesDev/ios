@@ -78,6 +78,41 @@ final class RealSimulatorBackendTests: XCTestCase {
         ])
     }
 
+    func testRenameAndCloneRunInThePrivateSet() async throws {
+        let (fake, paths, backend) = try make()
+        let manager = manager(backend, paths: paths)
+        let created = try await manager.create(name: "Phone", spec: Fixtures.spec)
+        let udid = try XCTUnwrap(created.simulatorUDID)
+
+        let renamed = try await manager.rename(created.id, to: "Work phone")
+        XCTAssertEqual(renamed.name, "Work phone")
+        let copy = try await manager.duplicate(created.id)
+        XCTAssertEqual(copy.name, "Work phone copy")
+        let copyUDID = try XCTUnwrap(copy.simulatorUDID)
+        XCTAssertNotEqual(copyUDID, udid)
+        XCTAssertEqual(Array(fake.simctlCommands.suffix(2)), ["rename", "clone"])
+        XCTAssertEqual(fake.setPathsSeen, [paths.deviceSet.path])
+
+        let devices = try await Simctl(runner: SystemCommandRunner(), xcrun: fake.executable, deviceSet: paths.deviceSet).devices()
+        XCTAssertEqual(Set(devices.map(\.name)), ["Work phone", "Work phone copy"])
+
+        // simctl cannot clone a booted simulator; the manager refuses first.
+        _ = try await manager.start(created.id)
+        do {
+            _ = try await manager.duplicate(created.id)
+            XCTFail("expected a refusal")
+        } catch is DeviceManagementError {}
+        do {
+            _ = try await backend.clone(udid: udid, name: "x")
+            XCTFail("expected simctl to refuse")
+        } catch let error as BackendError {
+            XCTAssertTrue(error.description.contains("clone"), error.description)
+        }
+        let rows = try await manager.rows()
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertTrue(rows.allSatisfy { !$0.runtimeMissing })
+    }
+
     func testBootAndShutdownAreIdempotent() async throws {
         let (_, _, backend) = try make()
         let udid = try await backend.create(name: "Phone", spec: Fixtures.spec)

@@ -127,6 +127,23 @@ JSON
       exit 159
     fi
     ;;
+  rename)
+    need "$1"
+    setfield "$1" name "$2"
+    ;;
+  clone)
+    need "$1"
+    if [ "$(field "$1" state)" = Booted ]; then
+      echo "Unable to clone device in current state: Booted" >&2
+      exit 149
+    fi
+    n=$(( $(ls "$state" | wc -l) + $(knob counter 0) + 1 ))
+    printf '%s' "$n" > "$dir/config/counter"
+    udid="$(printf '00000000-0000-0000-0000-%012d' "$n")"
+    cp "$state/$1" "$state/$udid"
+    setfield "$udid" name "$2"
+    printf '%s\n' "$udid"
+    ;;
   delete) need "$1"; rm -f "$state/$1" ;;
   install|launch|terminate)
     need "$1"
