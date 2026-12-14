@@ -12,11 +12,21 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .library(name: "EmulatorCore", targets: ["EmulatorCore"]),
+        .library(name: "CoreSimulatorBridge", targets: ["CoreSimulatorBridge"]),
         .executable(name: "ios-emulator", targets: ["IOSEmulatorCLI"]),
     ],
     targets: [
         .target(name: "EmulatorCore"),
-        .executableTarget(name: "IOSEmulatorCLI", dependencies: ["EmulatorCore"]),
-        .testTarget(name: "EmulatorCoreTests", dependencies: ["EmulatorCore"]),
+        // The only module that touches CoreSimulator's and SimulatorKit's private API: simulator screen and input.
+        // Its sources are wrapped in `#if os(macOS)`, so it compiles to nothing on Linux. See ../README.md.
+        .target(name: "CoreSimulatorBridge", dependencies: ["EmulatorCore"]),
+        .executableTarget(
+            name: "IOSEmulatorCLI",
+            dependencies: [
+                "EmulatorCore",
+                .target(name: "CoreSimulatorBridge", condition: .when(platforms: [.macOS])),
+            ]),
+        .testTarget(name: "EmulatorCoreTests", dependencies: ["EmulatorCore"], exclude: ["Fixtures"]),
+        .testTarget(name: "CoreSimulatorBridgeTests", dependencies: ["CoreSimulatorBridge", "EmulatorCore"]),
     ]
 )

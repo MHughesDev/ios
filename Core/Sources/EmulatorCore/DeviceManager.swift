@@ -17,10 +17,12 @@ public enum DeviceManagerError: Error, Equatable, CustomStringConvertible {
 public actor DeviceManager {
     public let store: DeviceStore
     private let backend: any SimulatorBackend
+    private let readinessPolicy: ReadinessPolicy
 
-    public init(store: DeviceStore, backend: any SimulatorBackend) {
+    public init(store: DeviceStore, backend: any SimulatorBackend, readiness: ReadinessPolicy = .default) {
         self.store = store
         self.backend = backend
+        self.readinessPolicy = readiness
     }
 
     public func catalog() async throws -> BackendCatalog {
@@ -56,8 +58,12 @@ public actor DeviceManager {
         var record = try device(id)
         try apply(.start, to: &record)
         do {
-            try await backend.boot(udid: try udid(record))
-            return try apply(.started, to: &record)
+            let udid = try udid(record)
+            try await backend.boot(udid: udid)
+            let readiness = try await waitUntilReady(udid)
+            try apply(.started, to: &record)
+            if !readiness.isReady { try quarantine(&record, readiness, event: .quarantine) }
+            return record
         } catch let error as BackendError {
             return try failed(&record, error)
         }
@@ -87,7 +93,10 @@ public actor DeviceManager {
             try await backend.erase(udid: udid)
             if wasAlive {
                 try await backend.boot(udid: udid)
-                return try apply(.resetRunning, to: &record)
+                let readiness = try await waitUntilReady(udid)
+                if !readiness.isReady { try quarantine(&record, readiness, event: .resetFailed) }
+                else { try apply(.resetRunning, to: &record) }
+                return record
             }
             return try apply(.resetStopped, to: &record)
         } catch let error as BackendError {
@@ -108,6 +117,70 @@ public actor DeviceManager {
             }
         }
         try store.remove(id: id)
+    }
+
+    // MARK: Screen, input and apps (a device must be running, or quarantined with SpringBoard up)
+
+    public func frame(_ id: UUID, request: FrameRequest = FrameRequest()) async throws -> Frame {
+        try await backend.frame(udid: try usableUDID(id), request: request)
+    }
+
+    public func touch(_ id: UUID, phase: TouchPhase, x: Double, y: Double) async throws {
+        try await backend.touch(udid: try usableUDID(id), phase: phase, x: x, y: y)
+    }
+
+    public func key(_ id: UUID, usage: UInt32, down: Bool) async throws {
+        try await backend.key(udid: try usableUDID(id), usage: usage, down: down)
+    }
+
+    public func button(_ id: UUID, _ button: HardwareButton, down: Bool) async throws {
+        try await backend.button(udid: try usableUDID(id), button: button, down: down)
+    }
+
+    public func install(app: URL, on id: UUID) async throws {
+        try await backend.install(app: app, udid: try usableUDID(id))
+    }
+
+    public func launch(bundleID: String, on id: UUID) async throws {
+        try await backend.launch(bundleID: bundleID, udid: try usableUDID(id))
+    }
+
+    public func terminate(bundleID: String, on id: UUID) async throws {
+        try await backend.terminate(bundleID: bundleID, udid: try usableUDID(id))
+    }
+
+    public func runnerEndpoint(_ id: UUID) async throws -> RunnerEndpoint? {
+        await backend.runnerEndpoint(udid: try usableUDID(id))
+    }
+
+    private func usableUDID(_ id: UUID) throws -> String {
+        let record = try device(id)
+        guard record.state == .running || record.state == .quarantined else {
+            throw BackendError.failed("the device is \(record.state.rawValue), not running")
+        }
+        return try udid(record)
+    }
+
+    /// Polls until the device is ready or `readinessPolicy.timeout` passes. Returns the last reading; throws when
+    /// SpringBoard never came up (the screen and input would not work).
+    private func waitUntilReady(_ udid: String) async throws -> Readiness {
+        let deadline = Date().addingTimeInterval(readinessPolicy.timeout)
+        var last = try await backend.readiness(udid: udid)
+        while !last.isReady && Date() < deadline {
+            try await Task.sleep(nanoseconds: UInt64(max(readinessPolicy.pollInterval, 0.001) * 1_000_000_000))
+            last = try await backend.readiness(udid: udid)
+        }
+        if !last.isUsable {
+            throw BackendError.failed("timed out waiting for SpringBoard: \(last.detail ?? last.summary)")
+        }
+        return last
+    }
+
+    /// The device is up but failed its health check: the UI runner required for it does not answer.
+    private func quarantine(_ record: inout DeviceRecord, _ readiness: Readiness, event: DeviceEvent) throws {
+        try apply(event, to: &record)
+        record.lastError = "the UI runner did not answer: \(readiness.detail ?? readiness.summary)"
+        try store.save(record)
     }
 
     private func udid(_ record: DeviceRecord) throws -> String {

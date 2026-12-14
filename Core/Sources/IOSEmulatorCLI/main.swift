@@ -2,6 +2,9 @@
 // same core as the app (EmulatorCore.DeviceManager).
 import EmulatorCore
 import Foundation
+#if os(macOS)
+import CoreSimulatorBridge
+#endif
 
 func printError(_ message: String) {
     FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -21,7 +24,12 @@ case .usageError(let message):
     printError(EmulatorCommand.usage)
     exit(exitUsage)
 case .headless:
-    let manager = DeviceManager(store: .userDefault(), backend: StubSimulatorBackend())
+    #if os(macOS)
+    let backend: any SimulatorBackend = SimulatorBridge.makeBackend()
+    #else
+    let backend: any SimulatorBackend = StubSimulatorBackend()
+    #endif
+    let manager = DeviceManager(store: .userDefault(), backend: backend)
     do {
         try await EmulatorControlServer(manager: manager).serve()
     } catch {
