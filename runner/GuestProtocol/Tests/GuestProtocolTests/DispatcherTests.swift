@@ -11,7 +11,7 @@ final class DispatcherTests: XCTestCase {
         XCTAssertEqual(r?["protocol"], "devicelab-guest/1")
         XCTAssertEqual(r?["guest"], ["name": "devicelab-ios-runner", "version": "0.1.0"])
         XCTAssertEqual(r?["os"], ["family": "ios", "version": "18.2"])
-        XCTAssertEqual(r?["capabilities"], ["health", "tap", "ui_tree"])
+        XCTAssertEqual(r?["capabilities"], ["health", "hello", "tap", "ui_tree"])
         // Methods the driver does not implement are not answered either.
         XCTAssertEqual(host.call("swipe", ["x1": 1, "y1": 1, "x2": 2, "y2": 2]).errorCode, "unknown_method")
     }
@@ -20,7 +20,7 @@ final class DispatcherTests: XCTestCase {
         let (host, _) = makeHost()
         XCTAssertEqual(
             host.hello().result?["capabilities"],
-            ["alerts", "health", "launch_app", "swipe", "tap", "terminate_app", "type_text", "ui_tree"])
+            ["alerts", "health", "hello", "launch_app", "swipe", "tap", "terminate_app", "type_text", "ui_tree"])
     }
 
     func testEveryHTTPRequestNeedsTheBearerToken() {
@@ -105,7 +105,7 @@ final class DispatcherTests: XCTestCase {
         let registry = MethodRegistry()
         registry.register("ui_tree") { _ in [:] }
         registry.register("health") { _ in [:] }
-        XCTAssertEqual(registry.capabilities, ["health", "ui_tree"])
+        XCTAssertEqual(registry.capabilities, ["health", "hello", "ui_tree"])
     }
 
     func testConstantTimeEqual() {

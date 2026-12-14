@@ -10,7 +10,7 @@ Ownership is set by [DeviceLab ADR-0029](https://github.com/MHughesDev/device_la
 screen, agent access and everything else on the host, and starts and stops the runner (plan item DL-13). The
 contract between them is DeviceLab's guest protocol, `devicelab-guest/1`, specified in DeviceLab at
 [`docs/api/guest-protocol.md`](https://github.com/MHughesDev/device_lab/blob/master/docs/api/guest-protocol.md)
-(written on DeviceLab's `claude/dl2-guest-protocol` branch, plan item DL-2, and not yet on `master`). That document
+(plan item DL-2, merged on `master`). That document
 wins over this README. A change to the protocol is made there first.
 
 Status: **skeleton, never built on a Mac.** The protocol core (`GuestProtocol/`) is unit-tested on Linux. The
@@ -109,7 +109,8 @@ Parameters a method does not know are ignored.
 "capabilities": [...]}`. `version` is the runner release and `os.version` is the simulator's iOS version. A
 different protocol string gets `unsupported`. Over HTTP, `hello` is the host's first call, but authentication comes
 from the bearer header. Each `hello` answers with the current set of capabilities. Each capability name is a
-method name. The runner lists exactly the methods it has registered: `health` plus those its driver implements.
+method name. The runner lists `hello` and `health`, which are always served, plus the methods its driver
+implements, and nothing else.
 
 | Method | Params | Result |
 | --- | --- | --- |

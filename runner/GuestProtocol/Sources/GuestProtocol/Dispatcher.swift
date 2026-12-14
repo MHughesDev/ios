@@ -24,8 +24,9 @@ public final class MethodRegistry {
         entries[method] = Entry(handler: handler)
     }
 
-    /// The capabilities to advertise in `hello`, sorted.
-    public var capabilities: [String] { methods }
+    /// The capabilities to advertise in `hello`, sorted: every registered method plus `hello` itself (`hello` and
+    /// `health` are always served, and always listed).
+    public var capabilities: [String] { (methods + ["hello"]).sorted() }
 
     public var methods: [String] { entries.keys.sorted() }
 
