@@ -69,6 +69,20 @@ final class HTTPTests: XCTestCase {
             403)
     }
 
+    func testMissingOrWrongBearerIs401WithAnUnauthorizedBody() {
+        let (host, _) = makeHost()
+        let body = Data(#"{"id":5,"method":"health","params":{}}"#.utf8)
+        for raw in [FakeHost.post(body, bearer: nil), FakeHost.post(body, bearer: "x"),
+                    FakeHost.post(body, bearer: nil, extra: "Authorization: Basic \(FakeHost.token)\r\n")] {
+            let r = host.send(raw: raw)
+            XCTAssertEqual(r.first?.status, 401)
+            XCTAssertEqual(try JSON.decode(r.first!.body),
+                           ["id": 5, "error": ["code": "unauthorized",
+                                               "message": "missing or wrong Authorization: Bearer token"]])
+        }
+        XCTAssertEqual(host.send(raw: FakeHost.post(body)).first?.status, 200)
+    }
+
     func testProtocolErrorsAreHTTP200() {
         let (host, _) = makeHost()
         let r = host.send(raw: FakeHost.post(Data("nope".utf8)))
@@ -85,8 +99,9 @@ final class HTTPTests: XCTestCase {
     }
 
     func testTimeoutResponseCarriesTheRequestID() {
-        let router = RPCHTTPRouter()
-        let req = HTTPRequest(method: "POST", path: "/rpc", body: Data(#"{"id":42,"method":"ui_tree"}"#.utf8))
+        let router = RPCHTTPRouter(tokenMatches: { $0 == "t" })
+        let req = HTTPRequest(method: "POST", path: "/rpc", headers: ["authorization": "Bearer t"],
+                              body: Data(#"{"id":42,"method":"ui_tree"}"#.utf8))
         guard case let .dispatch(parsed) = router.route(req) else { return XCTFail() }
         let resp = router.timeoutResponse(parsed, after: 30000, for: req)
         XCTAssertEqual(

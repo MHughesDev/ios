@@ -9,7 +9,7 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 udid="${1:?usage: run-local.sh <simulator-udid> [port] [xctestrun]}"
 port="${2:-8100}"
 xctestrun="${3:-$here/build/stage/devicelab-ios-runner-$(tr -d '[:space:]' < "$here/VERSION")-iphonesimulator/DeviceLabRunner.xctestrun}"
-token="$(openssl rand -hex 24)"
+token="$(openssl rand -hex 24)"  # 192 bits
 log="$(mktemp -t devicelab-runner).log"
 
 TEST_RUNNER_DEVICELAB_RUNNER_TOKEN="$token" TEST_RUNNER_DEVICELAB_RUNNER_PORT="$port" \
@@ -26,10 +26,11 @@ for _ in $(seq 1 120); do
   if curl -s --max-time 1 -o /dev/null "http://127.0.0.1:$port/rpc"; then break; fi
   sleep 1
 done
-# One connection for all calls: authentication is per connection.
-curl -sS --max-time 60 -H 'Content-Type: application/json' \
-  --data "$hello" "http://127.0.0.1:$port/rpc" --next \
-  -H 'Content-Type: application/json' --data '{"id":2,"method":"health"}' "http://127.0.0.1:$port/rpc" --next \
-  -H 'Content-Type: application/json' --data '{"id":3,"method":"ui_tree","params":{"max_nodes":50}}' \
-  "http://127.0.0.1:$port/rpc"
+# Every request carries the token as a bearer header (guest-protocol.md, "iOS: HTTP on loopback").
+auth="Authorization: Bearer $token"
+url="http://127.0.0.1:$port/rpc"
+json='Content-Type: application/json'
+curl -sS --max-time 60 -H "$auth" -H "$json" --data "$hello" "$url" --next \
+  -H "$auth" -H "$json" --data '{"id":2,"method":"health","params":{}}' "$url" --next \
+  -H "$auth" -H "$json" --data '{"id":3,"method":"ui_tree","params":{"max_nodes":50}}' "$url"
 echo

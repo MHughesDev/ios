@@ -81,11 +81,11 @@ public struct PixelBounds: Equatable {
     var json: JSON { [.int(x), .int(y), .int(w), .int(h)] }
 }
 
-/// The unified UI tree DeviceLab's engines return (`EngineDevice.ui_tree` in DeviceLab's `app/engines/spi.py`):
+/// The unified UI tree of guest-protocol.md's `ui_tree` (`EngineDevice.ui_tree` in DeviceLab's `app/engines/spi.py`):
 /// `{"nodes": [{id, role, name, value, bounds: [x, y, w, h], focused, enabled, secure, children: [ids]}],
 ///   "root": id, "screen": {w, h}}` plus optional `app`, `title`, and per node `checked`, `selected`, `filled`.
 /// Bounds and screen are in screen pixels (points times the screen scale), the coordinates `tap` and `swipe` take;
-/// `scale` says the factor. A secure field (`secureTextField`) carries no value and its children are not read; it
+/// `scale` says the factor (a field the protocol does not list; the host ignores it). A secure field (`secureTextField`) carries no value and its children are not read; it
 /// says only whether it is `filled`.
 public struct UITree: Equatable {
     public struct Node: Equatable {
@@ -142,11 +142,13 @@ public struct UITree: Equatable {
     public func node(_ id: String) -> Node? { nodes.first { $0.id == id } }
 }
 
-/// XCUIElement.ElementType case name -> the unified tree's role (the words DeviceLab's other engines use).
-/// A type not listed becomes "group".
+/// XCUIElement.ElementType case name -> the unified tree's role (guest-protocol.md, `ui_tree`). A type with no
+/// unified word keeps its own name in lower case (e.g. "disclosureTriangle" -> "disclosuretriangle").
 public let roleByElementType: [String: String] = [
     "application": "application",
     "window": "window",
+    "other": "group",
+    "group": "group",
     "alert": "alert",
     "sheet": "dialog",
     "dialog": "dialog",
@@ -154,7 +156,7 @@ public let roleByElementType: [String: String] = [
     "button": "button",
     "key": "button",
     "link": "link",
-    "staticText": "text",
+    "staticText": "statictext",
     "textField": "textbox",
     "textView": "textbox",
     "secureTextField": "passwordtext",
@@ -238,7 +240,7 @@ public enum UITreeBuilder {
             let secure = e.type == "secureTextField"
             var node = UITree.Node(
                 id: id,
-                role: roleByElementType[e.type] ?? "group",
+                role: roleByElementType[e.type] ?? e.type.lowercased(),
                 name: !e.label.isEmpty ? e.label : (e.placeholder ?? ""),
                 value: nil,
                 bounds: bounds,

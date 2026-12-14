@@ -29,7 +29,6 @@ final class RunnerMethodsTests: XCTestCase {
         let driver = FakeDriver()
         driver.roots = [app()]
         let (host, _) = makeHost(driver: driver)
-        host.hello()
         guard let tree = host.call("ui_tree").result else { return XCTFail("no tree") }
         XCTAssertEqual(tree["root"], "root")
         XCTAssertEqual(tree["screen"], ["w": 1170, "h": 2532])
@@ -59,87 +58,89 @@ final class RunnerMethodsTests: XCTestCase {
         XCTAssertEqual(pw["children"], [])
         XCTAssertNil(node("secret"), "a secure field's subtree is not read")
         XCTAssertNil(node("Off screen"))
-        XCTAssertEqual(node("Disabled")?["role"], "group")
+        XCTAssertEqual(node("Disabled")?["role"], "weirdthing", "no unified word: the type name in lower case")
         XCTAssertEqual(node("Disabled")?["enabled"], false)
         XCTAssertEqual(node("Disabled")?["selected"], true)
         XCTAssertEqual(nodes.first { $0["role"] == "application" }?["identifier"], "com.apple.Preferences")
     }
 
-    func testUITreeNodeCapAndBundleID() {
+    func testUITreeNodeCap() {
         let driver = FakeDriver()
         driver.roots = [app()]
         let (host, _) = makeHost(driver: driver)
-        host.hello()
-        let tree = host.call("ui_tree", ["max_nodes": 3, "bundle_id": "com.apple.Preferences"]).result!
+        let tree = host.call("ui_tree", ["max_nodes": 3]).result!
         XCTAssertEqual(tree["nodes"]?.arrayValue?.count, 3)
         XCTAssertEqual(tree["truncated"], "nodes")
-        XCTAssertEqual(tree["app"], "com.apple.Preferences")
-        XCTAssertEqual(driver.calls, ["snapshot com.apple.Preferences"])
+        XCTAssertEqual(driver.calls, ["snapshot"])
         XCTAssertEqual(host.call("ui_tree", ["max_nodes": 0]).errorCode, "bad_params")
-        XCTAssertEqual(host.call("ui_tree", ["bundle_id": "rm -rf /"]).errorCode, "bad_params")
+        XCTAssertEqual(host.call("ui_tree", ["max_nodes": "ten"]).errorCode, "bad_params")
     }
 
-    func testTapByCoordinatesAndByElement() {
-        let driver = FakeDriver()
-        driver.roots = [app()]
-        let (host, _) = makeHost(driver: driver)
-        host.hello()
-        XCTAssertEqual(host.call("tap", ["x": 100, "y": 200.4]).result, ["x": 100, "y": 200])
-        XCTAssertEqual(host.call("tap", ["element": "n2"]).errorCode, "bad_params", "no ui_tree yet")
-        host.call("ui_tree")
-        XCTAssertEqual(host.call("tap", ["element": "n2", "duration_ms": 800]).result, ["x": 585, "y": 666])
-        XCTAssertEqual(host.call("tap", ["element": "n99"]).errorCode, "bad_params")
-        XCTAssertEqual(host.call("tap", ["element": "n2", "x": 1, "y": 1]).errorCode, "bad_params")
+    func testStaticTextRoleAndOtherIsGroup() {
+        let tree = UITreeBuilder.build(
+            roots: [RawElement(type: "other", frame: PointRect(x: 0, y: 0, width: 10, height: 10),
+                               children: [RawElement(type: "staticText", label: "Hi",
+                                                     frame: PointRect(x: 0, y: 0, width: 5, height: 5))])],
+            screen: ScreenGeometry(widthPoints: 10, heightPoints: 10, scale: 2), app: nil)
+        XCTAssertEqual(tree.nodes.map(\.role), ["screen", "group", "statictext"])
+        XCTAssertEqual(tree.nodes[2].bounds, PixelBounds(x: 0, y: 0, w: 10, h: 10))
+    }
+
+    func testTap() {
+        let (host, driver) = makeHost()
+        XCTAssertEqual(host.call("tap", ["x": 100, "y": 200.4]).result, [:])
+        XCTAssertEqual(host.call("tap", ["x": 10, "y": 20, "duration_ms": 800, "unknown": true]).result, [:],
+                       "unknown params are ignored")
         XCTAssertEqual(host.call("tap", ["x": 5000, "y": 10]).errorCode, "bad_params")
         XCTAssertEqual(host.call("tap", ["x": "1", "y": 10]).errorCode, "bad_params")
+        XCTAssertEqual(host.call("tap", ["y": 10]).errorCode, "bad_params")
         XCTAssertEqual(host.call("tap", ["x": 1, "y": 1, "duration_ms": 999_999]).errorCode, "bad_params")
-        XCTAssertEqual(driver.calls, ["tap 100 200 0", "snapshot -", "tap 585 666 800"])
+        XCTAssertEqual(driver.calls, ["tap 100 200 0", "tap 10 20 800"])
     }
 
     func testTypeTextAndSwipe() {
         let (host, driver) = makeHost()
-        host.hello()
         XCTAssertEqual(host.call("type_text", ["text": "héllo"]).result, [:])
         XCTAssertEqual(host.call("type_text", ["text": ""]).errorCode, "bad_params")
         XCTAssertEqual(host.call("type_text", [:]).errorCode, "bad_params")
-        XCTAssertEqual(host.call("swipe", ["x": 500, "y": 2000, "x2": 500, "y2": 400]).result, [:])
-        XCTAssertEqual(host.call("swipe", ["x": 1, "y": 1, "x2": 2, "y2": 2, "duration_ms": 10]).errorCode,
+        XCTAssertEqual(host.call("swipe", ["x1": 500, "y1": 2000, "x2": 500, "y2": 400]).result, [:])
+        XCTAssertEqual(host.call("swipe", ["x1": 1, "y1": 1, "x2": 2, "y2": 2, "duration_ms": 10]).errorCode,
                        "bad_params")
-        XCTAssertEqual(host.call("swipe", ["x": 1, "y": 1]).errorCode, "bad_params")
+        XCTAssertEqual(host.call("swipe", ["x": 1, "y": 1, "x2": 2, "y2": 2]).errorCode, "bad_params")
         XCTAssertEqual(driver.calls, ["type héllo", "swipe 500 2000 500 400 300"])
     }
 
     func testLaunchAndTerminate() {
         let (host, driver) = makeHost()
-        host.hello()
-        XCTAssertEqual(
-            host.call("launch_app", ["bundle_id": "com.example.app", "arguments": ["-a"], "environment": ["K": "V"]])
-                .result,
-            ["bundle_id": "com.example.app"])
+        XCTAssertEqual(host.call("launch_app", ["bundle_id": "com.example.app", "args": ["-a"]]).result, [:])
         XCTAssertEqual(host.call("launch_app", [:]).errorCode, "bad_params")
-        XCTAssertEqual(host.call("launch_app", ["bundle_id": "com.example.app", "arguments": [1]]).errorCode,
+        XCTAssertEqual(host.call("launch_app", ["bundle_id": "com.example.app", "args": [1]]).errorCode,
                        "bad_params")
         XCTAssertEqual(host.call("launch_app", ["bundle_id": "..bad"]).errorCode, "bad_params")
-        XCTAssertEqual(host.call("terminate_app", ["bundle_id": "com.example.app"]).result,
-                       ["bundle_id": "com.example.app", "was_running": true])
         XCTAssertEqual(host.call("health").result?["app"], "com.example.app")
-        XCTAssertEqual(driver.calls.first, #"launch com.example.app ["-a"] [(key: "K", value: "V")]"#)
+        XCTAssertEqual(host.call("terminate_app", ["bundle_id": "com.example.app"]).result, ["terminated": true])
+        XCTAssertEqual(host.call("terminate_app", ["bundle_id": "com.example.other"]).result, ["terminated": false])
+        XCTAssertEqual(driver.calls.first, #"launch com.example.app ["-a"]"#)
     }
 
     func testAlerts() {
         let driver = FakeDriver()
-        driver.alertList = [
-            AlertInfo(title: "“Maps” Would Like to Use Your Location", message: "", buttons: ["Don’t Allow", "Allow"],
-                      source: "system"),
-        ]
+        let location = AlertInfo(title: "“Maps” Would Like to Use Your Location", message: "",
+                                 buttons: ["Don’t Allow", "Allow"], source: "system")
+        driver.alertList = [location, location]
         let (host, _) = makeHost(driver: driver)
-        host.hello()
-        XCTAssertEqual(host.call("alerts").result?["alerts"]?.arrayValue?.first?["buttons"], ["Don’t Allow", "Allow"])
-        XCTAssertEqual(host.call("alerts", ["action": "list", "button": "x"]).errorCode, "bad_params")
+        let listed = host.call("alerts", ["action": "list"]).result?["alerts"]?.arrayValue?.first
+        XCTAssertEqual(listed?["title"], "“Maps” Would Like to Use Your Location")
+        XCTAssertEqual(listed?["message"], "")
+        XCTAssertEqual(listed?["buttons"], ["Don’t Allow", "Allow"])
+        XCTAssertEqual(host.call("alerts", [:]).errorCode, "bad_params")
         XCTAssertEqual(host.call("alerts", ["action": "explode"]).errorCode, "bad_params")
-        XCTAssertEqual(host.call("alerts", ["action": "accept"]).result, ["button": "Allow"])
-        XCTAssertEqual(host.call("alerts", ["action": "dismiss"]).errorCode, "failed")
+        XCTAssertEqual(host.call("alerts", ["action": "accept", "button": "Maybe"]).errorCode, "failed")
+        XCTAssertEqual(host.call("alerts", ["action": "accept"]).result, ["handled": true])
+        XCTAssertEqual(host.call("alerts", ["action": "dismiss", "button": "Allow"]).result, ["handled": true])
+        XCTAssertEqual(host.call("alerts", ["action": "dismiss"]).result, ["handled": false])
         XCTAssertEqual(host.call("alerts", ["action": "list"]).result, ["alerts": []])
+        XCTAssertEqual(driver.calls, ["alert accept Allow", "alert dismiss Allow"])
     }
 
     func testHealthUptime() {
@@ -148,7 +149,6 @@ final class RunnerMethodsTests: XCTestCase {
         let d = makeRunnerDispatcher(config: config, identity: GuestIdentity(name: "r", version: "1", osVersion: "18"),
                                      driver: FakeDriver(), clock: { now })
         let host = FakeHost(dispatcher: d)
-        host.hello()
         now = now.addingTimeInterval(2.5)
         XCTAssertEqual(host.call("health").result, ["ok": true, "uptime_ms": 2500, "app": "com.apple.springboard"])
     }

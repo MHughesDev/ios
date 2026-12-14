@@ -5,7 +5,8 @@ public struct AlertInfo: Equatable {
     public var title: String
     public var message: String
     public var buttons: [String]
-    /// "app" (the foreground app's alert) or "system" (SpringBoard: permission prompts and the like).
+    /// "app" (the foreground app's alert) or "system" (SpringBoard: permission prompts and the like). Not in the
+    /// protocol's list of fields; result fields it does not list are allowed and ignored by the host.
     public var source: String
 
     public init(title: String, message: String = "", buttons: [String], source: String) {
@@ -30,30 +31,31 @@ public enum AlertAction: String {
 /// What the runner methods need from the UI layer. The XCUITest side implements it with XCUIApplication; tests use a
 /// fake. Coordinates are screen pixels. Throw `GuestError` (`failed`, `unsupported`, ...) to answer with an error.
 public protocol RunnerDriver: AnyObject {
-    /// The optional capabilities this driver implements (names from `RunnerCapability`); only these are registered
-    /// and advertised.
+    /// The optional methods this driver implements; only these are registered and advertised.
     var capabilities: Set<RunnerCapability> { get }
     /// Extra fields for `health` (e.g. the foreground app). Must be cheap.
     func healthInfo() throws -> [String: JSON]
     func screen() throws -> ScreenGeometry
-    /// Snapshots of what is on screen: the foreground app (or `bundleID`'s app) first, then system UI. Returns the
-    /// roots and the bundle id of the app read.
-    func snapshot(bundleID: String?) throws -> (roots: [RawElement], app: String?)
+    /// Snapshots of what is on screen: the foreground app first, then system UI (SpringBoard alerts). Returns the
+    /// roots and the bundle id of the foreground app.
+    func snapshot() throws -> (roots: [RawElement], app: String?)
     /// A tap at pixel coordinates; `holdMs` > 0 presses that long (a long press).
     func tap(x: Int, y: Int, holdMs: Int) throws
     /// Types into the element that has keyboard focus.
     func typeText(_ text: String) throws
     func swipe(fromX: Int, fromY: Int, toX: Int, toY: Int, durationMs: Int) throws
-    func launchApp(bundleID: String, arguments: [String], environment: [String: String]) throws
+    /// Brings an installed app to the front; with `args`, (re)launches it with those arguments.
+    func launchApp(bundleID: String, args: [String]) throws
     /// Returns whether the app was running.
     func terminateApp(bundleID: String) throws -> Bool
+    /// Alerts on screen, frontmost first.
     func alerts() throws -> [AlertInfo]
-    /// Accepts or dismisses the frontmost alert, or presses its button labelled `button`. Returns the label of the
-    /// button pressed.
-    func handleAlert(_ action: AlertAction, button: String?) throws -> String
+    /// Presses the frontmost alert's button labelled `button`, or its default (accept) or cancel (dismiss) button.
+    /// Returns false when no alert is showing; throws `failed` when it has no button with that label.
+    func handleAlert(_ action: AlertAction, button: String?) throws -> Bool
 }
 
-/// The runner's optional capabilities; each gates the method of the same name.
+/// The runner's optional methods; each capability name is the method's name.
 public enum RunnerCapability: String, CaseIterable {
     case uiTree = "ui_tree"
     case tap
@@ -64,8 +66,8 @@ public enum RunnerCapability: String, CaseIterable {
     case alerts
 }
 
-/// Registers `health` and every runner method the driver implements, with parameter checks. Keeps the last
-/// `ui_tree` so `tap` can take an element id from it.
+/// Registers `health` and every runner method the driver implements, with the parameter checks of
+/// guest-protocol.md. Parameters a method does not know are ignored, as the protocol requires.
 public final class RunnerMethods {
     public static let maxTextLength = 10_000
     public static let maxDurationMs = 10_000
@@ -73,7 +75,6 @@ public final class RunnerMethods {
     private let driver: RunnerDriver
     private let started: Date
     private let clock: () -> Date
-    private var lastTree: UITree?
 
     public init(driver: RunnerDriver, clock: @escaping () -> Date = Date.init) {
         self.driver = driver
@@ -82,10 +83,10 @@ public final class RunnerMethods {
     }
 
     public func register(in registry: MethodRegistry) {
-        registry.register("health", capability: nil) { _ in try self.health() }
+        registry.register("health") { _ in try self.health() }
         let caps = driver.capabilities
         func add(_ cap: RunnerCapability, _ handler: @escaping MethodHandler) {
-            if caps.contains(cap) { registry.register(cap.rawValue, capability: cap.rawValue, handler) }
+            if caps.contains(cap) { registry.register(cap.rawValue, handler) }
         }
         add(.uiTree) { p in try self.uiTree(p) }
         add(.tap) { p in try self.tap(p) }
@@ -98,6 +99,7 @@ public final class RunnerMethods {
 
     // MARK: methods
 
+    /// `{"ok": true}` plus `uptime_ms` and the driver's fields (fields the protocol does not list are allowed).
     func health() throws -> JSON {
         var o = try driver.healthInfo()
         o["ok"] = true
@@ -106,7 +108,6 @@ public final class RunnerMethods {
     }
 
     func uiTree(_ p: [String: JSON]) throws -> JSON {
-        let bundleID = try Params.optionalBundleID(p, "bundle_id")
         var limits = TreeLimits()
         if let raw = p["max_nodes"] {
             guard let n = raw.intValue, (1...TreeLimits.maxMaxNodes).contains(n) else {
@@ -115,31 +116,15 @@ public final class RunnerMethods {
             limits.maxNodes = n
         }
         let screen = try driver.screen()
-        let snap = try driver.snapshot(bundleID: bundleID)
-        let tree = UITreeBuilder.build(roots: snap.roots, screen: screen, app: snap.app, limits: limits)
-        lastTree = tree
-        return tree.json
+        let snap = try driver.snapshot()
+        return UITreeBuilder.build(roots: snap.roots, screen: screen, app: snap.app, limits: limits).json
     }
 
     func tap(_ p: [String: JSON]) throws -> JSON {
         let hold = try Params.optionalDuration(p, "duration_ms", default: 0, min: 0)
-        if let element = p["element"] {
-            guard let id = element.stringValue, !id.isEmpty else {
-                throw GuestError.badParams("element must be a node id from ui_tree")
-            }
-            guard p["x"] == nil, p["y"] == nil else {
-                throw GuestError.badParams("give either element or x and y, not both")
-            }
-            guard let node = lastTree?.node(id) else {
-                throw GuestError.badParams("unknown element \(id); call ui_tree first")
-            }
-            let c = node.bounds.center
-            try driver.tap(x: c.x, y: c.y, holdMs: hold)
-            return ["x": .int(c.x), "y": .int(c.y)]
-        }
         let (x, y) = try Params.point(p, "x", "y", screen: try driver.screen())
         try driver.tap(x: x, y: y, holdMs: hold)
-        return ["x": .int(x), "y": .int(y)]
+        return [:]
     }
 
     func typeText(_ p: [String: JSON]) throws -> JSON {
@@ -155,55 +140,48 @@ public final class RunnerMethods {
 
     func swipe(_ p: [String: JSON]) throws -> JSON {
         let screen = try driver.screen()
-        let (x, y) = try Params.point(p, "x", "y", screen: screen)
+        let (x1, y1) = try Params.point(p, "x1", "y1", screen: screen)
         let (x2, y2) = try Params.point(p, "x2", "y2", screen: screen)
         let duration = try Params.optionalDuration(p, "duration_ms", default: 300, min: 50)
-        try driver.swipe(fromX: x, fromY: y, toX: x2, toY: y2, durationMs: duration)
+        try driver.swipe(fromX: x1, fromY: y1, toX: x2, toY: y2, durationMs: duration)
         return [:]
     }
 
+    /// Result `{}`: XCUITest has no public API for the app's pid, so the optional `pid` is left out.
     func launchApp(_ p: [String: JSON]) throws -> JSON {
         let bundleID = try Params.bundleID(p, "bundle_id")
-        var arguments: [String] = []
-        if let raw = p["arguments"] {
+        var args: [String] = []
+        if let raw = p["args"] {
             guard let a = raw.arrayValue, a.allSatisfy({ $0.stringValue != nil }) else {
-                throw GuestError.badParams("arguments must be a list of strings")
+                throw GuestError.badParams("args must be a list of strings")
             }
-            arguments = a.compactMap(\.stringValue)
+            args = a.compactMap(\.stringValue)
         }
-        var environment: [String: String] = [:]
-        if let raw = p["environment"] {
-            guard let o = raw.objectValue, o.values.allSatisfy({ $0.stringValue != nil }) else {
-                throw GuestError.badParams("environment must be an object of strings")
-            }
-            environment = o.compactMapValues(\.stringValue)
-        }
-        try driver.launchApp(bundleID: bundleID, arguments: arguments, environment: environment)
-        return ["bundle_id": .string(bundleID)]
+        try driver.launchApp(bundleID: bundleID, args: args)
+        return [:]
     }
 
     func terminateApp(_ p: [String: JSON]) throws -> JSON {
         let bundleID = try Params.bundleID(p, "bundle_id")
-        let wasRunning = try driver.terminateApp(bundleID: bundleID)
-        return ["bundle_id": .string(bundleID), "was_running": .bool(wasRunning)]
+        return ["terminated": .bool(try driver.terminateApp(bundleID: bundleID))]
     }
 
     func alerts(_ p: [String: JSON]) throws -> JSON {
-        let action = p["action"]?.stringValue ?? "list"
-        var button: String?
-        if let raw = p["button"] {
-            guard let b = raw.stringValue, !b.isEmpty else {
-                throw GuestError.badParams("button must be a non-empty string")
-            }
-            button = b
+        guard let action = p["action"]?.stringValue else {
+            throw GuestError.badParams("action must be list, accept or dismiss")
         }
         switch action {
         case "list":
-            guard button == nil else { throw GuestError.badParams("button goes with accept or dismiss") }
             return ["alerts": .array(try driver.alerts().map(\.json))]
         case "accept", "dismiss":
-            let pressed = try driver.handleAlert(AlertAction(rawValue: action)!, button: button)
-            return ["button": .string(pressed)]
+            var button: String?
+            if let raw = p["button"] {
+                guard let b = raw.stringValue, !b.isEmpty else {
+                    throw GuestError.badParams("button must be a non-empty string")
+                }
+                button = b
+            }
+            return ["handled": .bool(try driver.handleAlert(AlertAction(rawValue: action)!, button: button))]
         default:
             throw GuestError.badParams("action must be list, accept or dismiss")
         }

@@ -73,10 +73,9 @@ final class XCUIDriver: RunnerDriver {
                               scale: Double(s.scale))
     }
 
-    func snapshot(bundleID: String?) throws -> (roots: [RawElement], app: String?) {
+    func snapshot() throws -> (roots: [RawElement], app: String?) {
         try IssueTrap.shared.run {
-            let target: (id: String, app: XCUIApplication) =
-                bundleID.map { (id: $0, app: app($0)) } ?? foreground()
+            let target = foreground()
             var roots = [raw(try target.app.snapshot())]
             if target.id != XCUIDriver.springboardID {
                 // System alerts (permission prompts) are SpringBoard's, drawn over the app.
@@ -111,12 +110,17 @@ final class XCUIDriver: RunnerDriver {
         }
     }
 
-    func launchApp(bundleID: String, arguments: [String], environment: [String: String]) throws {
+    /// Without `args`, `activate()` brings the installed app to the front (launching it if it is not running) and
+    /// leaves a running app as it is. With `args`, `launch()` relaunches it with those arguments.
+    func launchApp(bundleID: String, args: [String]) throws {
         try IssueTrap.shared.run {
             let a = app(bundleID)
-            a.launchArguments = arguments
-            a.launchEnvironment = environment
-            a.launch()
+            if args.isEmpty {
+                a.activate()
+            } else {
+                a.launchArguments = args
+                a.launch()
+            }
         }
     }
 
@@ -133,17 +137,17 @@ final class XCUIDriver: RunnerDriver {
         try IssueTrap.shared.run { try currentAlerts().map { $0.1 } }
     }
 
-    /// Accept presses the last button (iOS puts the default action, e.g. "Allow", on the right or at the bottom),
-    /// dismiss the first ("Don't Allow", "Cancel"); a one-button alert's button does both. `button` picks by label.
-    func handleAlert(_ action: AlertAction, button: String?) throws -> String {
+    /// Accept presses the alert's default button and dismiss its cancel button. XCUITest does not say which is
+    /// which, so accept takes the last button (iOS puts the default action, e.g. "Allow", on the right or at the
+    /// bottom) and dismiss the first ("Don't Allow", "Cancel"); a one-button alert's button does both. `button`
+    /// picks by label. False when no alert is showing.
+    func handleAlert(_ action: AlertAction, button: String?) throws -> Bool {
         try IssueTrap.shared.run {
-            guard case let (alert, info)? = try currentAlerts().first else {
-                throw GuestError.failed("no alert is showing")
-            }
+            guard case let (alert, info)? = try currentAlerts().first else { return false }
             let label: String
             if let button {
                 guard info.buttons.contains(button) else {
-                    throw GuestError.badParams("the alert has no button \(button); it has \(info.buttons)")
+                    throw GuestError.failed("the alert has no button labelled \(button)")
                 }
                 label = button
             } else {
@@ -153,7 +157,7 @@ final class XCUIDriver: RunnerDriver {
                 label = pick
             }
             alert.buttons[label].firstMatch.tap()
-            return label
+            return true
         }
     }
 

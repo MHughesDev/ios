@@ -11,35 +11,52 @@ final class DispatcherTests: XCTestCase {
         XCTAssertEqual(r?["protocol"], "devicelab-guest/1")
         XCTAssertEqual(r?["guest"], ["name": "devicelab-ios-runner", "version": "0.1.0"])
         XCTAssertEqual(r?["os"], ["family": "ios", "version": "18.2"])
-        XCTAssertEqual(r?["capabilities"], ["tap", "ui_tree"])
+        XCTAssertEqual(r?["capabilities"], ["health", "tap", "ui_tree"])
         // Methods the driver does not implement are not answered either.
-        XCTAssertEqual(host.call("swipe", ["x": 1, "y": 1, "x2": 2, "y2": 2]).errorCode, "unknown_method")
+        XCTAssertEqual(host.call("swipe", ["x1": 1, "y1": 1, "x2": 2, "y2": 2]).errorCode, "unknown_method")
     }
 
     func testAllCapabilitiesAdvertisedWhenImplemented() {
         let (host, _) = makeHost()
         XCTAssertEqual(
             host.hello().result?["capabilities"],
-            ["alerts", "launch_app", "swipe", "tap", "terminate_app", "type_text", "ui_tree"])
+            ["alerts", "health", "launch_app", "swipe", "tap", "terminate_app", "type_text", "ui_tree"])
     }
 
-    func testEverythingButHelloNeedsTheToken() {
+    func testEveryHTTPRequestNeedsTheBearerToken() {
         let (host, driver) = makeHost()
-        XCTAssertEqual(host.call("health").errorCode, "unauthorized")
-        XCTAssertEqual(host.call("tap", ["x": 10, "y": 10]).errorCode, "unauthorized")
-        XCTAssertEqual(host.call("nope").errorCode, "unauthorized")
-        XCTAssertEqual(host.hello(token: "wrong-token-wrong-token").errorCode, "unauthorized")
-        XCTAssertEqual(host.call("health").errorCode, "unauthorized")
+        for bearer in [nil, "wrong-token-wrong-token-wrong"] as [String?] {
+            host.bearer = bearer
+            for method in ["hello", "health", "tap", "nope"] {
+                let (status, r) = host.callWithStatus(method, ["x": 10, "y": 10])
+                XCTAssertEqual(status, 401, method)
+                XCTAssertEqual(r.errorCode, "unauthorized", method)
+            }
+        }
         XCTAssertTrue(driver.calls.isEmpty)
-        XCTAssertNotNil(host.hello().result)
+        host.bearer = FakeHost.token
+        // Over HTTP the header authenticates each request; hello is how the host learns the capabilities.
         XCTAssertEqual(host.call("health").result?["ok"], true)
+        XCTAssertNotNil(host.hello().result)
+        XCTAssertNotNil(host.hello().result, "over HTTP each hello answers with the current set")
+        XCTAssertEqual(host.hello(token: "wrong-token-wrong-token-wrong").errorCode, "unauthorized")
     }
 
-    func testAuthenticationIsPerSession() {
+    func testStreamSessionsNeedHelloFirstAndOnlyOnce() {
         let (host, _) = makeHost()
-        host.hello()
-        let other = FakeHost(dispatcher: host.dispatcher)
-        XCTAssertEqual(other.call("health").errorCode, "unauthorized")
+        let d = host.dispatcher
+        let session = Session()
+        func call(_ method: String, _ params: [String: JSON] = [:]) -> JSON {
+            d.handle(RPCRequest(id: 1, method: method, params: params), session: session)
+        }
+        let hello: [String: JSON] = ["protocol": "devicelab-guest/1", "token": .string(FakeHost.token)]
+        XCTAssertEqual(call("health").errorCode, "unauthorized")
+        XCTAssertEqual(call("hello", ["protocol": "devicelab-guest/1", "token": "nope"]).errorCode, "unauthorized")
+        XCTAssertEqual(call("health").errorCode, "unauthorized")
+        XCTAssertNotNil(call("hello", hello).result)
+        XCTAssertEqual(call("health").result?["ok"], true)
+        XCTAssertEqual(call("hello", hello).errorCode, "bad_params")
+        XCTAssertEqual(call("health").result?["ok"], true, "still authenticated after a second hello")
     }
 
     func testHelloChecksTheProtocol() {
@@ -61,7 +78,9 @@ final class DispatcherTests: XCTestCase {
     func testMalformedRequests() {
         let (host, _) = makeHost()
         let d = host.dispatcher
-        func answer(_ s: String) -> JSON { try! JSON.decode(d.handle(body: Data(s.utf8), session: host.session)) }
+        func answer(_ s: String) -> JSON {
+            try! JSON.decode(d.handle(body: Data(s.utf8), session: Session(preauthenticated: true)))
+        }
         XCTAssertEqual(answer("not json"), ["id": nil, "error": ["code": "bad_params", "message": "the body is not a JSON object"]])
         XCTAssertEqual(answer("[1]").errorCode, "bad_params")
         XCTAssertEqual(answer(#"{"method": "hello"}"#)["id"], .null)
@@ -82,12 +101,11 @@ final class DispatcherTests: XCTestCase {
         XCTAssertEqual(host.call("tap", ["x": 1, "y": 1]).errorCode, "failed")
     }
 
-    func testRegistryRejectsDuplicatesAndKeepsCoreMethodsUnadvertised() {
+    func testCapabilityNamesAreMethodNames() {
         let registry = MethodRegistry()
-        registry.register("health", capability: nil) { _ in [:] }
-        registry.register("ui_tree", capability: "ui_tree") { _ in [:] }
-        XCTAssertEqual(registry.capabilities, ["ui_tree"])
-        XCTAssertEqual(registry.methods, ["health", "ui_tree"])
+        registry.register("ui_tree") { _ in [:] }
+        registry.register("health") { _ in [:] }
+        XCTAssertEqual(registry.capabilities, ["health", "ui_tree"])
     }
 
     func testConstantTimeEqual() {
@@ -99,23 +117,23 @@ final class DispatcherTests: XCTestCase {
 
     func testConfigFromEnvironment() {
         let ok = RunnerConfig.from(environment: [
-            "DEVICELAB_RUNNER_TOKEN": "0123456789abcdef", "DEVICELAB_RUNNER_PORT": "8100",
+            "DEVICELAB_RUNNER_TOKEN": FakeHost.token, "DEVICELAB_RUNNER_PORT": "8100",
         ])
-        XCTAssertEqual(try? ok.get(), RunnerConfig(token: "0123456789abcdef", port: 8100, timeoutMs: 30000))
+        XCTAssertEqual(try? ok.get(), RunnerConfig(token: FakeHost.token, port: 8100, timeoutMs: 30000))
         let cases: [[String: String]] = [
             [:],
             ["DEVICELAB_RUNNER_TOKEN": "short", "DEVICELAB_RUNNER_PORT": "8100"],
-            ["DEVICELAB_RUNNER_TOKEN": "0123456789abcdef"],
-            ["DEVICELAB_RUNNER_TOKEN": "0123456789abcdef", "DEVICELAB_RUNNER_PORT": "80"],
-            ["DEVICELAB_RUNNER_TOKEN": "0123456789abcdef", "DEVICELAB_RUNNER_PORT": "70000"],
-            ["DEVICELAB_RUNNER_TOKEN": "0123456789abcdef", "DEVICELAB_RUNNER_PORT": "8100",
+            ["DEVICELAB_RUNNER_TOKEN": FakeHost.token],
+            ["DEVICELAB_RUNNER_TOKEN": FakeHost.token, "DEVICELAB_RUNNER_PORT": "80"],
+            ["DEVICELAB_RUNNER_TOKEN": FakeHost.token, "DEVICELAB_RUNNER_PORT": "70000"],
+            ["DEVICELAB_RUNNER_TOKEN": FakeHost.token, "DEVICELAB_RUNNER_PORT": "8100",
              "DEVICELAB_RUNNER_TIMEOUT_MS": "5"],
         ]
         for env in cases {
             if case .success = RunnerConfig.from(environment: env) { XCTFail("accepted \(env)") }
         }
         let t = RunnerConfig.from(environment: [
-            "DEVICELAB_RUNNER_TOKEN": "0123456789abcdef", "DEVICELAB_RUNNER_PORT": "8100",
+            "DEVICELAB_RUNNER_TOKEN": FakeHost.token, "DEVICELAB_RUNNER_PORT": "8100",
             "DEVICELAB_RUNNER_TIMEOUT_MS": "5000",
         ])
         XCTAssertEqual(try? t.get().timeoutMs, 5000)

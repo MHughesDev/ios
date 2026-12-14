@@ -3,14 +3,13 @@ import Foundation
 /// A method handler: takes the request's params, returns its result or throws a `GuestError`.
 public typealias MethodHandler = ([String: JSON]) throws -> JSON
 
-/// The capability registry: every method the runner answers, each under the capability that gates it.
+/// The capability registry: every method the runner answers. Each capability name is the method's name
+/// (guest-protocol.md, "Capabilities").
 ///
-/// `hello` reports exactly the capabilities registered here, so the runner advertises only what it implements;
-/// DeviceLab gates its use of a method on the capability, never on the iOS version. Core methods (`health`) are
-/// registered without a capability: every runner answers them.
+/// `hello` reports exactly the methods registered here, so the runner advertises only what it implements; DeviceLab
+/// gates its use of a method on the capability, never on the iOS version.
 public final class MethodRegistry {
     private struct Entry {
-        let capability: String?
         let handler: MethodHandler
     }
 
@@ -18,31 +17,38 @@ public final class MethodRegistry {
 
     public init() {}
 
-    /// Registers `method`. `capability` nil: a core method, not advertised.
-    public func register(_ method: String, capability: String?, _ handler: @escaping MethodHandler) {
+    /// Registers `method`; it is advertised in `hello` under its own name.
+    public func register(_ method: String, _ handler: @escaping MethodHandler) {
         precondition(method != "hello", "hello is answered by the dispatcher")
         precondition(entries[method] == nil, "\(method) is registered twice")
-        entries[method] = Entry(capability: capability, handler: handler)
+        entries[method] = Entry(handler: handler)
     }
 
     /// The capabilities to advertise in `hello`, sorted.
-    public var capabilities: [String] {
-        Array(Set(entries.values.compactMap(\.capability))).sorted()
-    }
+    public var capabilities: [String] { methods }
 
     public var methods: [String] { entries.keys.sorted() }
 
     func handler(for method: String) -> MethodHandler? { entries[method]?.handler }
 }
 
-/// Per-connection state. DeviceLab calls `hello` first on a connection; every other method on that connection is
-/// refused with `unauthorized` until a `hello` with the right token succeeded.
+/// Authentication state for one connection (vsock) or one request (HTTP).
+///
+/// On a stream transport `hello` must succeed before any other method; a second `hello` gets `bad_params`. Over
+/// HTTP the transport has already checked the `Authorization: Bearer` token of the request, so the HTTP server
+/// makes a fresh `Session(preauthenticated: true)` per request: every method may be called, `hello` included.
 public final class Session {
-    public private(set) var authenticated = false
+    public private(set) var authenticated: Bool
+    public private(set) var helloDone = false
 
-    public init() {}
+    public init(preauthenticated: Bool = false) {
+        authenticated = preauthenticated
+    }
 
-    func markAuthenticated() { authenticated = true }
+    func markHello() {
+        authenticated = true
+        helloDone = true
+    }
 }
 
 /// Who this runner is, for `hello`.
@@ -72,6 +78,11 @@ public final class Dispatcher {
         self.token = Array(token.utf8)
         self.identity = identity
         self.registry = registry
+    }
+
+    /// Whether `candidate` is the runner token (constant time).
+    public func tokenMatches(_ candidate: String) -> Bool {
+        constantTimeEqual(Array(candidate.utf8), token)
     }
 
     /// One request body in, one response body out.
@@ -106,6 +117,9 @@ public final class Dispatcher {
     }
 
     private func hello(_ req: RPCRequest, session: Session) -> JSON {
+        if session.helloDone {
+            return RPCResponse.error(id: req.id, .badParams("hello was already said on this connection"))
+        }
         guard let proto = req.params["protocol"]?.stringValue else {
             return RPCResponse.error(id: req.id, .badParams("protocol must be a string"))
         }
@@ -113,10 +127,10 @@ public final class Dispatcher {
             return RPCResponse.error(
                 id: req.id, .unsupported("this runner speaks \(guestProtocolVersion), not \(proto)"))
         }
-        guard let given = req.params["token"]?.stringValue, constantTimeEqual(Array(given.utf8), token) else {
+        guard let given = req.params["token"]?.stringValue, tokenMatches(given) else {
             return RPCResponse.error(id: req.id, GuestError(.unauthorized, "wrong token"))
         }
-        session.markAuthenticated()
+        session.markHello()
         return RPCResponse.result(
             id: req.id,
             [

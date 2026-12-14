@@ -2,8 +2,8 @@ import Foundation
 import GuestProtocol
 import Network
 
-/// The runner's HTTP server: Network.framework on 127.0.0.1 only, one `POST /rpc` per request (GuestProtocol's
-/// HTTP transport). Each request is dispatched on the main thread, where XCUIElement calls must run; a request that
+/// The runner's HTTP server: Network.framework on 127.0.0.1 only, one `POST /rpc` per request with the token as
+/// `Authorization: Bearer` (GuestProtocol's HTTP transport). Each request is dispatched on the main thread, where XCUIElement calls must run; a request that
 /// takes longer than the time limit is answered with `timeout` (the work itself still finishes on the main thread).
 ///
 /// The Simulator shares the Mac's network stack, so DeviceLab on the host reaches this at 127.0.0.1:<port>.
@@ -74,15 +74,14 @@ final class LoopbackServer {
     }
 }
 
-/// One TCP connection: its own parser, its own Session (authenticated by `hello` on this connection), and requests
-/// answered in order.
+/// One TCP connection: its own parser, requests answered in order. Each request is authenticated by its bearer
+/// header in the router and dispatched with a fresh pre-authenticated Session (HTTP has no connection state).
 private final class ConnectionHandler {
     private let conn: NWConnection
     private let queue: DispatchQueue
     private let dispatcher: Dispatcher
     private let timeoutMs: Int
-    private let session = Session()
-    private let router = RPCHTTPRouter()
+    private let router: RPCHTTPRouter
     private var parser = HTTPRequestParser()
     private let onClose: (ConnectionHandler) -> Void
     private var closed = false
@@ -92,6 +91,7 @@ private final class ConnectionHandler {
         self.dispatcher = dispatcher
         self.timeoutMs = timeoutMs
         self.onClose = onClose
+        router = RPCHTTPRouter(tokenMatches: dispatcher.tokenMatches)
         queue = DispatchQueue(label: "devicelab.runner.connection")
     }
 
@@ -151,7 +151,7 @@ private final class ConnectionHandler {
             let done = DispatchSemaphore(value: 0)
             let box = ResultBox()
             let dispatcher = self.dispatcher
-            let session = self.session
+            let session = Session(preauthenticated: true)
             DispatchQueue.main.async {
                 box.value = dispatcher.handle(parsed: parsed, session: session)
                 done.signal()

@@ -9,8 +9,9 @@ Ownership is set by [DeviceLab ADR-0029](https://github.com/MHughesDev/device_la
 (plan item IOS-4): this repository owns only this in-guest runner. DeviceLab owns the simulator, its lifecycle, the
 screen, agent access and everything else on the host, and starts and stops the runner (plan item DL-13). The
 contract between them is DeviceLab's guest protocol, `devicelab-guest/1`, specified in DeviceLab at
-[`docs/api/guest-protocol.md`](https://github.com/MHughesDev/device_lab/blob/master/docs/api/guest-protocol.md).
-That document wins over this README. A change to the protocol is made there first.
+[`docs/api/guest-protocol.md`](https://github.com/MHughesDev/device_lab/blob/master/docs/api/guest-protocol.md)
+(written on DeviceLab's `claude/dl2-guest-protocol` branch, plan item DL-2, and not yet on `master`). That document
+wins over this README. A change to the protocol is made there first.
 
 Status: **skeleton, never built on a Mac.** The protocol core (`GuestProtocol/`) is unit-tested on Linux. The
 XCUITest code has only been type-checked on Linux against hand-written stand-ins for the XCTest, Network and UIKit
@@ -47,7 +48,8 @@ also write them into a private copy of the `.xctestrun`, under the test target's
 the token out of `xcodebuild`'s own environment. Write the copy with mode 0600.
 
 The Simulator shares the Mac's network stack, so the runner's listener on 127.0.0.1 is the host's loopback.
-DeviceLab connects to `http://127.0.0.1:<port>/rpc` and calls `hello` until it answers. The test also prints
+DeviceLab sends requests to `http://127.0.0.1:<port>/rpc`, each with `Authorization: Bearer <token>`. It calls
+`hello` until it answers. The test also prints
 `DEVICELAB_RUNNER_READY port=<port> version=<version>` to the test log once it is listening. The test runs until
 DeviceLab ends it by terminating `xcodebuild`, or shutting down the simulator. If the listener fails, the test fails
 with a `DEVICELAB_RUNNER:` message.
@@ -56,7 +58,7 @@ with a `DEVICELAB_RUNNER:` message.
 
 | Variable | Required | Meaning |
 | --- | --- | --- |
-| `DEVICELAB_RUNNER_TOKEN` | yes | The secret `hello` must present. At least 16 characters. Compared in constant time. |
+| `DEVICELAB_RUNNER_TOKEN` | yes | The per-device token, which DeviceLab issues with at least 128 bits, URL-safe. It is `hello`'s `token` and every request's `Authorization: Bearer` value. At least 22 characters. Compared in constant time and never logged. |
 | `DEVICELAB_RUNNER_PORT` | yes | The TCP port to listen on, from 1024 to 65535, bound to 127.0.0.1 only (`acceptLocalOnly`). |
 | `DEVICELAB_RUNNER_TIMEOUT_MS` | no | How long one request may run before it gets a `timeout` error. Default 30000. |
 
@@ -90,49 +92,65 @@ The archive works either way. It holds the standard `.xctestrun` layout, with `R
 
 ## Protocol (`devicelab-guest/1` over loopback HTTP)
 
-Each request is one `POST /rpc` with a JSON body `{"id": int, "method": str, "params": {}}`. The answer is HTTP 200
-with `{"id", "result"}` or `{"id", "error": {"code", "message"}}`. The error codes are `unauthorized`,
-`unknown_method`, `bad_params`, `unsupported`, `failed` and `timeout`. Any status other than 200 means the HTTP
-request itself was wrong: 404 for another path, 405 for another method, 411, 413 or 501 for the body framing, and
-403 for a request with an `Origin` header (a web page). The connection supports HTTP/1.1 keep-alive and pipelining.
-Bodies need a `Content-Length` header. Chunked bodies are not supported. Each body is at most 1 MiB.
+What the runner implements of guest-protocol.md, plus the choices that document leaves to the guest.
 
-**Authentication is per TCP connection.** `hello` must succeed on a connection before that connection can call any
-other method, `health` included. DeviceLab should keep one persistent connection per runner. If the connection
-drops, it calls `hello` again.
+**Transport.** Each request is one `POST /rpc` with `Content-Type: application/json`, the request
+`{"id": int, "method": str, "params": {}}` as its body, and **`Authorization: Bearer <token>` on every request**.
+A missing or wrong header gets HTTP 401 with an `unauthorized` body. Every other protocol response is HTTP 200,
+errors included: `{"id", "result"}` or `{"id", "error": {"code", "message"}}`. The error codes are `unauthorized`,
+`unknown_method`, `bad_params`, `unsupported`, `failed` and `timeout`. A body that cannot be read gets `bad_params`
+with `"id": null`. Messages are at most 4 MiB. The other statuses are the runner's own: 404 for another path, 405
+for another method, 411, 413 or 501 for body framing (send `Content-Length`; chunked bodies are not supported), and
+403 for a request with an `Origin` header (a web page). Connections support HTTP/1.1 keep-alive and pipelining.
+Parameters a method does not know are ignored.
 
-`hello` takes `{"protocol": "devicelab-guest/1", "token": str}` and returns
+**`hello`** takes `{"protocol": "devicelab-guest/1", "token": str}` and returns
 `{"protocol", "guest": {"name": "devicelab-ios-runner", "version"}, "os": {"family": "ios", "version"},
-"capabilities": [...]}`. A different protocol string gets `unsupported`. Capabilities gate methods, never OS
-versions. The runner advertises exactly the methods it has registered.
+"capabilities": [...]}`. `version` is the runner release and `os.version` is the simulator's iOS version. A
+different protocol string gets `unsupported`. Over HTTP, `hello` is the host's first call, but authentication comes
+from the bearer header. Each `hello` answers with the current set of capabilities. Each capability name is a
+method name. The runner lists exactly the methods it has registered: `health` plus those its driver implements.
 
-| Method | Capability | Params | Result |
-| --- | --- | --- | --- |
-| `health` | (core) | none | `{"ok": true, "uptime_ms", "app"}`, where `app` is the foreground app's bundle id |
-| `ui_tree` | `ui_tree` | `bundle_id`? (default: the foreground app), `max_nodes`? (1–10000, default 2500) | DeviceLab's unified UI tree, see below |
-| `tap` | `tap` | `{x, y}` in screen pixels, **or** `{element}` (a node id from the last `ui_tree`), plus `duration_ms`? (0–10000, a long press) | `{x, y}`, the point tapped |
-| `type_text` | `type_text` | `text` (1–10000 characters) | `{}`. Types into the element that has keyboard focus |
-| `swipe` | `swipe` | `x, y, x2, y2` in screen pixels, `duration_ms`? (50–10000, default 300) | `{}` |
-| `launch_app` | `launch_app` | `bundle_id`, `arguments`? `[str]`, `environment`? `{str: str}` | `{bundle_id}`. Relaunches the app if it is running |
-| `terminate_app` | `terminate_app` | `bundle_id` | `{bundle_id, was_running}` |
-| `alerts` | `alerts` | `action`: `list` (default), `accept` or `dismiss`, plus `button`? (a label, with accept or dismiss) | `list`: `{"alerts": [{title, message, buttons, source: "system" or "app"}]}`. Otherwise `{button}`, the button pressed. `accept` presses the last button and `dismiss` the first, unless `button` names one. |
+| Method | Params | Result |
+| --- | --- | --- |
+| `health` | none | `{"ok": true}`, plus `uptime_ms` and `app` (the foreground app's bundle id) |
+| `ui_tree` | `max_nodes`? (1–10000, default 2500) | the unified UI tree, see below |
+| `tap` | `x`, `y` in screen pixels, `duration_ms`? (0–10000, a long press) | `{}` |
+| `type_text` | `text` (1–10000 characters) | `{}`. Types into the focused element, or gives `failed` when nothing has keyboard focus |
+| `swipe` | `x1`, `y1`, `x2`, `y2` in screen pixels, `duration_ms`? (50–10000, default 300) | `{}` |
+| `launch_app` | `bundle_id`, `args`? `[str]` | `{}`. Without `args`, `activate()` brings the installed app to the front. With `args`, it is relaunched with them. No `pid`, because XCUITest has no public API for it |
+| `terminate_app` | `bundle_id` | `{"terminated": bool}`. False when the app was not running |
+| `alerts` | `action`: `list`, `accept` or `dismiss`, plus `button`? (a label) | `list`: `{"alerts": [{title, message, buttons, source}]}`, frontmost first, where `source` is `system` or `app`. Otherwise `{"handled": bool}`, which is false when no alert is shown. An unknown `button` gives `failed`. The default button is taken to be the last button and the cancel button the first: XCUITest does not say which is which |
 
-**The UI tree** has the shape of DeviceLab's `EngineDevice.ui_tree`:
+**The UI tree** has the shape of guest-protocol.md's `ui_tree`, which is DeviceLab's `EngineDevice.ui_tree`:
 `{"nodes": [{id, role, name, value, bounds: [x, y, w, h], focused, enabled, secure, children: [ids]}], "root",
-"screen": {w, h}}`. It also has `scale` (pixels per point), `app` (the bundle id read), and `title` (the first
-navigation bar's title) and `truncated` (`"nodes"`) when present. A node can also carry `identifier` (the
-accessibility identifier), `checked` (switches and checkboxes), `selected` and `filled`. The root is the whole
-screen (`role: "screen"`). Its children are the app's element tree, followed by any SpringBoard alerts on top of
-it. Bounds and the screen size are in **screen pixels** (points times the screen scale). These are the coordinates
-that `tap` and `swipe` take. Elements wholly off the screen are left out. A secure text field is `secure: true`,
-has no value, and has no children. It says only whether it is `filled`. Roles use the same words as DeviceLab's other engines:
-`button`, `text`, `textbox`, `passwordtext`, `switch`, `cell`, `list`, and so on. Unknown element types are
-`group`.
+"screen": {w, h}, "app"}`.
 
-Requests run one at a time on the main thread, because XCUIElement calls must run there. A request that runs past
-the time limit gets `timeout`. The work still finishes, and later requests wait behind it. An XCTest failure inside
-a request, such as no keyboard focus for `type_text` or an app that is not installed, becomes that request's
-`failed` error. It does not end the test.
+- **Optional fields.** `title` is the first navigation bar's title. `truncated` is `"nodes"` when the cap stopped
+  the walk. `scale` is pixels per point; it is not in the protocol, and the host ignores it. A node can also carry
+  `identifier` (the accessibility identifier), `checked` (switches, toggles and checkboxes), `selected` and
+  `filled`.
+- **Structure.** The root is the whole screen (`role: "screen"`). Its children are the foreground app's element
+  tree, followed by any SpringBoard alerts on top of it.
+- **Coordinates.** Bounds and the screen size are in **screen pixels**: XCUITest's points times the screen scale.
+  These are the coordinates that `tap` and `swipe` take. Elements wholly off the screen are left out.
+- **Secure fields.** A `secureTextField` is `secure: true`, has `value: null` and no children, and says only whether
+  it is `filled`.
+- **Roles.** Element types map to the unified words (`button`, `statictext`, `textbox`, `passwordtext`, `switch`,
+  `cell`, `list`, and so on, in `GuestProtocol/Sources/GuestProtocol/UITree.swift`). `other` becomes `group`. A type
+  with no unified word keeps its own name in lower case.
+
+**The foreground app.** XCUITest has no public API that names the foreground app. The runner checks the apps it
+was asked to launch or terminate, most recent first, and takes the one that is `runningForeground`. If none is, it
+uses SpringBoard. An app the user opened from the home screen therefore shows as SpringBoard until DeviceLab calls
+`launch_app` for it. DL-13 should route app launches through the runner. Fixing this fully would need either a
+protocol addition (for example an optional `bundle_id` for `ui_tree`) or private API.
+
+**Threading.** Requests run one at a time on the main thread, because XCUIElement calls must run there. The
+protocol allows concurrency, but this runner does not use it. A request that runs past
+`DEVICELAB_RUNNER_TIMEOUT_MS` gets `timeout`. The work still finishes, and later requests wait behind it. An
+XCTest failure inside a request becomes that request's `failed` error and does not end the test. Examples are no
+keyboard focus for `type_text`, or an app that is not installed. Error messages never contain the token.
 
 ## Release archive
 
@@ -192,6 +210,5 @@ None of the following has run. It needs a Mac with Xcode:
 - `record(_:)` keeps an XCUIElement failure from ending the test while `continueAfterFailure` is true.
 - `XCUIElementSnapshot.hasFocus` on iOS, the screen geometry from `UIScreen.main` in the runner process, and
   whether coordinates stay correct in landscape.
-- Finding the foreground app. XCUITest has no public API for it, so the runner checks the apps it launched or was
-  asked about, and otherwise uses SpringBoard.
+- Finding the foreground app (see [Protocol](#protocol-devicelab-guest1-over-loopback-http)).
 - Running against a device in a private device set (see [Device sets](#device-sets-a-known-risk-for-dl-13)).

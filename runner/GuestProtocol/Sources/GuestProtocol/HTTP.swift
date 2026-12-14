@@ -1,8 +1,10 @@
 import Foundation
 
-/// The loopback HTTP transport of devicelab-guest/1 on iOS: each request is one `POST /rpc` whose body is the JSON
-/// request and whose 200 response body is the JSON response. Protocol errors are JSON responses with status 200;
-/// non-200 statuses mean the HTTP request itself was wrong (path, method, size, framing).
+/// The loopback HTTP transport of devicelab-guest/1 on iOS (guest-protocol.md, "iOS: HTTP on loopback"): each
+/// request is one `POST /rpc` whose body is the JSON request and which carries the token as
+/// `Authorization: Bearer <token>`; the response body is the JSON response. A missing or wrong token gets HTTP 401
+/// with an `unauthorized` body; every other protocol response, errors included, is HTTP 200. Other statuses mean
+/// the HTTP request itself was wrong (path, method, size, framing).
 ///
 /// HTTP/1.1 with `Content-Length` bodies and keep-alive. No chunked bodies, no TLS (loopback only). A request that
 /// carries an `Origin` header (a web page) is refused with 403: DeviceLab never sends one.
@@ -60,6 +62,7 @@ public struct HTTPResponse: Equatable {
         switch status {
         case 200: return "OK"
         case 400: return "Bad Request"
+        case 401: return "Unauthorized"
         case 403: return "Forbidden"
         case 404: return "Not Found"
         case 405: return "Method Not Allowed"
@@ -82,7 +85,7 @@ public struct HTTPRequestParser {
     }
 
     public static let defaultMaxHeaderBytes = 16 * 1024
-    public static let defaultMaxBodyBytes = 1024 * 1024
+    public static let defaultMaxBodyBytes = 4 * 1024 * 1024  // the protocol's message limit
 
     public let maxHeaderBytes: Int
     public let maxBodyBytes: Int
@@ -173,21 +176,27 @@ public struct HTTPRequestParser {
     }
 }
 
-/// Routes one HTTP request: `POST /rpc` goes to the dispatcher, everything else is an HTTP error.
+/// Routes one HTTP request: `POST /rpc` with the right `Authorization: Bearer <token>` goes to the dispatcher,
+/// everything else is answered here.
 public struct RPCHTTPRouter {
     public static let path = "/rpc"
 
     /// What to do with a request.
     public enum Route: Equatable {
-        /// Dispatch this (parsed or failed-to-parse) RPC request and send its JSON response.
+        /// Dispatch this (parsed or failed-to-parse) RPC request, with a fresh pre-authenticated Session, and send
+        /// its JSON response with status 200.
         case dispatch(Result<RPCRequest, RPCFailure>)
         /// Send this HTTP response instead.
         case respond(HTTPResponse)
     }
 
-    public init() {}
+    private let tokenMatches: (String) -> Bool
 
-    /// Checks the HTTP layer: the RPC request to dispatch, or the HTTP response to send instead.
+    /// `tokenMatches`: a constant-time check of a candidate token (`Dispatcher.tokenMatches`).
+    public init(tokenMatches: @escaping (String) -> Bool) {
+        self.tokenMatches = tokenMatches
+    }
+
     public func route(_ request: HTTPRequest) -> Route {
         if request.headers["origin"] != nil {
             return .respond(.text(403, "requests from web pages are refused", close: !request.keepAlive))
@@ -199,7 +208,15 @@ public struct RPCHTTPRouter {
         guard request.method == "POST" else {
             return .respond(.text(405, "use POST", close: !request.keepAlive))
         }
-        return .dispatch(RPCRequest.parse(request.body))
+        let parsed = RPCRequest.parse(request.body)
+        guard let auth = request.headers["authorization"], auth.hasPrefix("Bearer "),
+              tokenMatches(String(auth.dropFirst("Bearer ".count)).trimmingCharacters(in: .whitespaces))
+        else {
+            let error = GuestError(.unauthorized, "missing or wrong Authorization: Bearer token")
+            return .respond(HTTPResponse(status: 401, body: RPCResponse.error(id: id(parsed), error).encoded(),
+                                         close: !request.keepAlive))
+        }
+        return .dispatch(parsed)
     }
 
     /// The 200 response that carries a JSON response body.
@@ -211,11 +228,13 @@ public struct RPCHTTPRouter {
     public func timeoutResponse(_ parsed: Result<RPCRequest, RPCFailure>, after ms: Int,
                                 for request: HTTPRequest) -> HTTPResponse
     {
-        let id: Int?
+        response(RPCResponse.error(id: id(parsed), GuestError(.timeout, "no answer within \(ms) ms")), for: request)
+    }
+
+    private func id(_ parsed: Result<RPCRequest, RPCFailure>) -> Int? {
         switch parsed {
-        case let .success(r): id = r.id
-        case let .failure(f): id = f.id
+        case let .success(r): return r.id
+        case let .failure(f): return f.id
         }
-        return response(RPCResponse.error(id: id, GuestError(.timeout, "no answer within \(ms) ms")), for: request)
     }
 }

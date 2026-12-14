@@ -2,7 +2,8 @@ import Foundation
 
 /// The runner's launch settings, from the environment DeviceLab gives the XCUITest run.
 ///
-/// - `DEVICELAB_RUNNER_TOKEN` (required): the secret `hello` must present. At least 16 characters.
+/// - `DEVICELAB_RUNNER_TOKEN` (required): the per-device token: `hello`'s `token` and every request's
+///   `Authorization: Bearer` header. At least 22 characters (DeviceLab issues at least 128 bits, URL-safe).
 /// - `DEVICELAB_RUNNER_PORT` (required): the TCP port to listen on, on 127.0.0.1 only (1024...65535).
 /// - `DEVICELAB_RUNNER_TIMEOUT_MS` (optional, default 30000): how long one request may take before it is answered
 ///   with `timeout` (1000...600000).
@@ -14,7 +15,7 @@ public struct RunnerConfig: Equatable {
     public static let tokenKey = "DEVICELAB_RUNNER_TOKEN"
     public static let portKey = "DEVICELAB_RUNNER_PORT"
     public static let timeoutKey = "DEVICELAB_RUNNER_TIMEOUT_MS"
-    public static let minTokenLength = 16
+    public static let minTokenLength = 22  // 128 bits as URL-safe base64
     public static let defaultTimeoutMs = 30_000
 
     public let token: String
