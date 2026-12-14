@@ -14,8 +14,9 @@ device manager. It drives Apple's iOS Simulator headless through CoreSimulator a
 **Status: the phone window works against the core (IOS-E4); nobody has run it on a Mac yet.** The window is a frameless
 phone you can drag, with per-model skins, a live screen from `DeviceManager.frame`, 50/75/100% and pixel-accurate
 scales, an animated rotation, the side toolbar and mouse, trackpad and keyboard input. CI builds the app on macOS and
-renders the window offscreen to PNGs (the `phone-window-screenshots` artifact). Extended Controls (IOS-E5) and the
-device manager (IOS-E6) are still placeholders. The work ahead is DeviceLab's
+renders the window offscreen to PNGs (the `phone-window-screenshots` artifact). The device manager (IOS-E6, Window > Devices…) lists, creates,
+renames, duplicates, erases and deletes devices, and explains how to get more iOS runtimes from Xcode. Extended
+Controls (IOS-E5) is still a placeholder. The work ahead is DeviceLab's
 [Apple emulators plan](https://github.com/MHughesDev/device_lab/blob/master/docs/roadmap/apple-emulators-plan.md).
 
 ## The phone window
@@ -85,7 +86,7 @@ Devices are kept in `~/Library/Application Support/iOS Emulator/Devices`, one JS
 
 | Part | How |
 | --- | --- |
-| Devices | `simctl create`, `boot`, `shutdown`, `erase`, `delete` in a **private device set**, `xcrun simctl --set <data dir>/DeviceSet` (`EmulatorPaths.deviceSet`). The set sits under the emulator's data directory, so the emulator's simulators never show up in Xcode's list and none of the user's is touched. `IOS_EMULATOR_HOME` moves the data directory. |
+| Devices | `simctl create`, `boot`, `shutdown`, `erase`, `delete`, `rename`, `clone` in a **private device set**, `xcrun simctl --set <data dir>/DeviceSet` (`EmulatorPaths.deviceSet`). The set sits under the emulator's data directory, so the emulator's simulators never show up in Xcode's list and none of the user's is touched. `IOS_EMULATOR_HOME` moves the data directory. |
 | Catalog | `simctl list -j runtimes` (iOS, available, newest first) and `devicetypes` (iPhone and iPad). |
 | Apps | `simctl install` of a `.app` bundle, `launch`, `terminate`. Bundle identifiers are checked before they become arguments. |
 | Frames and input | The `CoreSimulatorBridge` module (below). Without it, or on an unsupported Xcode, frames fall back to `simctl io screenshot` (a few frames a second) and input fails with a clear error. |

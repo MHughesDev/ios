@@ -24,6 +24,7 @@ struct IOSEmulatorApp: App {
         .commands {
             CommandGroup(after: .windowArrangement) {
                 OpenExtendedControlsButton()
+                OpenDevicesButton()
             }
             CommandMenu("Device") {
                 Button("Rotate Left") { controller.rotate(clockwise: false) }
@@ -49,6 +50,11 @@ struct IOSEmulatorApp: App {
             ExtendedControlsView()
         }
         .defaultSize(width: 720, height: 480)
+
+        Window("Devices", id: DeviceManagerWindow.id) {
+            DeviceManagerView()
+        }
+        .defaultSize(width: 620, height: 420)
     }
 }
 

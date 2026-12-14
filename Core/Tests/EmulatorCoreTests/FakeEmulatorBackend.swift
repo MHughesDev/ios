@@ -65,6 +65,17 @@ actor FakeEmulatorBackend: SimulatorBackend {
         runners.removeValue(forKey: udid)?.close()
     }
 
+    func rename(udid: String, name: String) async throws { try check(udid) }
+
+    func clone(udid: String, name: String) async throws -> String {
+        try check(udid)
+        guard !booted.contains(udid) else { throw BackendError.failed("simctl clone failed: current state: Booted") }
+        counter += 1
+        let copy = String(format: "00000000-0000-0000-0000-%012d", counter)
+        specs[copy] = specs[udid]
+        return copy
+    }
+
     func readiness(udid: String) async throws -> Readiness {
         try check(udid)
         return Readiness(stage: booted.contains(udid) ? .springBoard : .notBooted)
