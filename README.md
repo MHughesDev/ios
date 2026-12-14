@@ -11,6 +11,8 @@ device manager. It drives Apple's iOS Simulator headless through CoreSimulator a
   same core without a window. DeviceLab uses it as its iOS option and shows the screen in its own UI
   ([ADR-0030](https://github.com/MHughesDev/device_lab/blob/master/docs/adr/0030-apple-emulators-as-standalone-products.md)).
 
+**Releases (IOS-E7): a tagged build is a dmg with the app and the headless command; see [Releases](#releases).**
+
 **Status: the phone window works against the core (IOS-E4); nobody has run it on a Mac yet.** The window is a frameless
 phone you can drag, with per-model skins, a live screen from `DeviceManager.frame`, 50/75/100% and pixel-accurate
 scales, an animated rotation, the side toolbar and mouse, trackpad and keyboard input. CI builds the app on macOS and
