@@ -13,15 +13,20 @@ private final class FakeHTTP: HTTPSource, @unchecked Sendable {
         self.init(.success(HTTPResult(statusCode: status, body: Data(json.utf8))))
     }
 
+    private func record(_ url: URL, _ headers: [String: String]) {
+        lock.lock(); defer { lock.unlock() }
+        _requests.append((url, headers))
+    }
+
     func get(_ url: URL, headers: [String: String]) async throws -> HTTPResult {
-        lock.lock(); _requests.append((url, headers)); lock.unlock()
+        record(url, headers)
         return try result.get()
     }
 }
 
 private struct Boom: Error {}
 
-private func release(_ tag: String, draft: Bool = false, prerelease: Bool = false, dmg: Bool = true) -> String {
+private func releaseJSON(_ tag: String, draft: Bool = false, prerelease: Bool = false, dmg: Bool = true) -> String {
     let base = "https://github.com/MHughesDev/ios/releases"
     let assets = dmg
         ? "[{\"name\":\"iOS-Emulator-X.dmg\",\"browser_download_url\":\"\(base)/download/\(tag)/iOS-Emulator-X.dmg\"},"
@@ -52,7 +57,7 @@ final class UpdateCheckTests: XCTestCase {
     }
 
     func testNewerReleaseIsAvailable() async {
-        let http = FakeHTTP(json: "[\(release("v0.2.0")),\(release("v0.1.0"))]")
+        let http = FakeHTTP(json: "[\(releaseJSON("v0.2.0")),\(releaseJSON("v0.1.0"))]")
         let status = await UpdateChecker(source: http).check(current: "0.1.0")
         guard case let .available(current, latest) = status else { return XCTFail("\(status)") }
         XCTAssertEqual(current.description, "0.1.0")
@@ -69,7 +74,7 @@ final class UpdateCheckTests: XCTestCase {
     }
 
     func testSameOrOlderIsUpToDate() async {
-        let http = FakeHTTP(json: "[\(release("v0.1.0"))]")
+        let http = FakeHTTP(json: "[\(releaseJSON("v0.1.0"))]")
         let same = await UpdateChecker(source: http).check(current: "0.1.0")
         XCTAssertEqual(same, .upToDate(SemanticVersion("0.1.0")!))
         let ahead = await UpdateChecker(source: http).check(current: "0.3.0")
@@ -78,8 +83,8 @@ final class UpdateCheckTests: XCTestCase {
 
     func testRunnerDraftAndPrereleaseTagsAreIgnored() async {
         let list = [
-            release("runner-v9.9.9"), release("v5.0.0", draft: true), release("v4.0.0", prerelease: true),
-            release("v3.0.0-rc.1"), release("nightly"), release("v0.2.0", dmg: false),
+            releaseJSON("runner-v9.9.9"), releaseJSON("v5.0.0", draft: true), releaseJSON("v4.0.0", prerelease: true),
+            releaseJSON("v3.0.0-rc.1"), releaseJSON("nightly"), releaseJSON("v0.2.0", dmg: false),
         ].joined(separator: ",")
         let status = await UpdateChecker(source: FakeHTTP(json: "[\(list)]")).check(current: "0.1.0")
         guard case let .available(_, latest) = status else { return XCTFail("\(status)") }
@@ -88,7 +93,7 @@ final class UpdateCheckTests: XCTestCase {
     }
 
     func testNoAppReleaseIsUpToDate() async {
-        let only = FakeHTTP(json: "[\(release("runner-v0.1.0"))]")
+        let only = FakeHTTP(json: "[\(releaseJSON("runner-v0.1.0"))]")
         let status = await UpdateChecker(source: only).check(current: "0.1.0")
         XCTAssertEqual(status, .upToDate(SemanticVersion("0.1.0")!))
         let empty = await UpdateChecker(source: FakeHTTP(json: "[]")).check(current: "0.1.0")
