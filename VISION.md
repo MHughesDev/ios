@@ -1,12 +1,12 @@
 # Orbit Mobile product vision
 
-Give someone on a PC, tablet or phone a consistent touch workspace for daily life. They can capture an idea, finish a task and come back later. People with a compatible Mac can also open a specific Xcode simulator without learning device identifiers.
+Give someone on a PC, tablet or phone a consistent touch workspace for daily life. They can capture an idea, finish a task and come back later.
 
 ## What someone can do today
 
 The browser workspace runs Notes, Tasks, Timer, Settings and About. Home, Back and Recents support touch and keyboard navigation. Styles inspired by iOS 17, 18 and 26 have stable IDs. The Versions form can check a numeric requirement without changing the style. Data stays in the current browser origin.
 
-On a Mac, a separate read-only readiness check explains missing prerequisites. The native launcher lists, opens and explicitly stops existing iPhone and iPad simulators in a selected Xcode installation. It rechecks the device identity before acting. The browser cannot drive Simulator.
+The browser workspace is not an iOS device and cannot run iOS software. Real iOS Simulator devices run in [DeviceLab](https://github.com/MHughesDev/device_lab) ([ADR-0029](https://github.com/MHughesDev/device_lab/blob/master/docs/adr/0029-apple-guest-layers-and-repo-boundaries.md)).
 
 See the [verification record](EVIDENCE.md) for the code, checks and limits behind each claim.
 

@@ -26,42 +26,30 @@ Implement safe areas, keyboard insets, portrait and landscape layouts, tablet sp
 
 **Prove** At 320×568, 390×844, 844×390 and 1024×768 no primary action clips. Test an open keyboard, larger text and reduced motion.
 
-## Lane 4 · [Report native readiness with actionable fixes](https://github.com/MHughesDev/ios/issues/5)
+## Lanes 4 and 5 · Moved to DeviceLab
 
-**Own** New readiness.py and fixture tests.
-
-Return separate states for unsupported host, missing dependency, missing Xcode, missing runtime and no available devices. Offer the browser workspace in every blocked state.
-
-**Prove** Simulate all blocked states without changing settings or downloading anything. Show the selected Xcode installation on success without logging user paths.
-
-## Lane 5 · [Make simulator selection resilient](https://github.com/MHughesDev/ios/issues/6)
-
-**Own** simulator.py and test_simulator.py.
-
-Refresh inventory immediately before actions. Preserve exact UDID and runtime identity. Detect removed devices, duplicate names, shutdown in progress and timeouts.
-
-**Prove** Use fixtures with two same-name phones and multiple runtimes. Cancellation, stale IDs and failed boots never start or stop another device.
+[Native readiness](https://github.com/MHughesDev/ios/issues/5) and [simulator selection](https://github.com/MHughesDev/ios/issues/6) belong to [DeviceLab](https://github.com/MHughesDev/device_lab) under [ADR-0029](https://github.com/MHughesDev/device_lab/blob/master/docs/adr/0029-apple-guest-layers-and-repo-boundaries.md). Its `ios_sim` engine absorbed the readiness states. Do not add host code here.
 
 ## Lane 6 · [Verify clean installs and mobile accessibility](https://github.com/MHughesDev/ios/issues/7)
 
 **Own** New tests/mobile and browser CI.
 
-Exercise recursive clone, missing submodule instructions, keyboard focus, touch controls and saved-state isolation. Keep native CI intact.
+Exercise recursive clone, missing submodule instructions, keyboard focus, touch controls and saved-state isolation.
 
 **Prove** Clean checkout builds the pinned shell. A missing pin yields actionable guidance. Two mobile profiles retain independent notes after reload.
 
 ## Merge order and coordination
 
-Start all six lanes with independent fixtures. Land profiles, readiness and simulator selection first. Confirm the Mac overlay hook exists on a merged upstream revision and adopt it by a separate tested pin PR before connecting the new layout and navigation. Merge layout, navigation and final browser regressions in that order. The lead coordinates simulator.py imports and workflow changes. The [first overlay pin](https://github.com/MHughesDev/ios/pull/19) landed after Mac #15. Consult the [verification record](EVIDENCE.md) before claiming a lane.
+Start the browser lanes with independent fixtures. Land profiles first. Confirm the Mac overlay hook exists on a merged upstream revision and adopt it by a separate tested pin PR before connecting the new layout and navigation. Merge layout, navigation and final browser regressions in that order. The lead coordinates workflow changes. The [first overlay pin](https://github.com/MHughesDev/ios/pull/19) landed after Mac #15. Consult the [verification record](EVIDENCE.md) before claiming a lane.
 
 Do not postpone tests to lane 6. Each feature ships its own regression test. A lane that needs another repo should link the blocking issue, keep independent tests moving and avoid temporary forks of shared code. Report the issue number, touched paths, tests, PR, merge SHA and any blocker at handoff.
 
 ## Next milestones
 
-- [M2 · Simulator reliability](https://github.com/MHughesDev/ios/milestone/2) starts with [Adopt the reviewed shared shell and validate native recovery](https://github.com/MHughesDev/ios/issues/8).
-- [M3 · Connected sessions](https://github.com/MHughesDev/ios/milestone/3) starts with [Integrate consent-based mobile session control](https://github.com/MHughesDev/ios/issues/9).
-- [M4 · Application research](https://github.com/MHughesDev/ios/milestone/4) starts with [Publish a simulator application compatibility matrix](https://github.com/MHughesDev/ios/issues/10).
+- [M2 · Simulator reliability](https://github.com/MHughesDev/ios/milestone/2) and [M3 · Connected sessions](https://github.com/MHughesDev/ios/milestone/3) now live in [DeviceLab](https://github.com/MHughesDev/device_lab) ([ADR-0029](https://github.com/MHughesDev/device_lab/blob/master/docs/adr/0029-apple-guest-layers-and-repo-boundaries.md)): native lifecycle, recovery and agent control are host concerns.
+- [M4 · Application research](https://github.com/MHughesDev/ios/milestone/4): the owned probe app moved to DeviceLab as DeviceLabProbe. Simulator application evidence is recorded there.
+- This repository's next role under ADR-0029 is the iOS UI runner inside a DeviceLab simulator, built against DeviceLab's guest protocol.
 
 ## Cross-project gates
 
-M1 requires a first pin after Mac #2 lands its optional mount, open, home and switch hooks. The mobile lead opens that pin-only PR before merging #4 and #3. Do not wait for M2. In M2, Mac #8 publishes a full candidate contract. Adopt it through a separate pin and report mobile #8 results before both projects close the milestone. For M3, start mobile #9 with the Mac #9 fixture and merge after the supported upstream interface lands.
+M1 requires a first pin after Mac #2 lands its optional mount, open, home and switch hooks. The mobile lead opens that pin-only PR before merging #4 and #3. Do not wait for M2. M2 and M3 no longer cross between mac and ios: both moved to DeviceLab.
