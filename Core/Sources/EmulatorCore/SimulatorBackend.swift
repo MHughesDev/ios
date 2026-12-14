@@ -86,6 +86,12 @@ public protocol SimulatorBackend: Sendable {
     func setPermission(udid: String, bundleID: String, service: PrivacyService, action: PrivacyAction) async throws
     func biometric(udid: String, kind: BiometricKind, action: BiometricAction) async throws
     func openURL(udid: String, url: String) async throws
+    /// A shake gesture (the device's motion event), the way Simulator.app's Shake Gesture does it.
+    func shake(udid: String) async throws
+    /// Turns the simulator. Throws `unavailable` (`DeviceGaps.orientation`) where the bridge cannot.
+    func setOrientation(udid: String, _ orientation: PhoneOrientation) async throws
+    /// More than one finger at once. Throws `unavailable` (`DeviceGaps.multiTouch`) where the bridge cannot.
+    func multiTouch(udid: String, phase: TouchPhase, points: [PhonePoint]) async throws
 
     /// Where the device's UI runner listens, once it was started; nil without one.
     func runnerEndpoint(udid: String) async -> RunnerEndpoint?
@@ -123,6 +129,9 @@ public actor StubSimulatorBackend: SimulatorBackend {
         case setPermission(bundleID: String, service: PrivacyService, action: PrivacyAction)
         case biometric(BiometricKind, BiometricAction)
         case openURL(String)
+        case shake
+        case setOrientation(PhoneOrientation)
+        case multiTouch(TouchPhase, [PhonePoint])
     }
 
     public static let defaultCatalog = BackendCatalog(
@@ -292,6 +301,21 @@ public actor StubSimulatorBackend: SimulatorBackend {
     public func openURL(udid: String, url: String) async throws {
         try check(udid)
         calls.append(.openURL(url))
+    }
+
+    public func shake(udid: String) async throws {
+        try check(udid)
+        calls.append(.shake)
+    }
+
+    public func setOrientation(udid: String, _ orientation: PhoneOrientation) async throws {
+        try check(udid)
+        calls.append(.setOrientation(orientation))
+    }
+
+    public func multiTouch(udid: String, phase: TouchPhase, points: [PhonePoint]) async throws {
+        try check(udid)
+        calls.append(.multiTouch(phase, points))
     }
 
     public func runnerEndpoint(udid: String) async -> RunnerEndpoint? { nil }

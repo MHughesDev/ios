@@ -101,4 +101,12 @@ extension Simctl {
             try await run(["spawn", udid, "notifyutil"] + step, timeout: 30, udid: udid)
         }
     }
+
+    // MARK: Motion
+
+    /// The shake gesture: the Darwin notification Simulator.app posts for Features > Shake Gesture, posted inside the
+    /// simulator. Not public API (see `MotionNotifications`).
+    public func shake(_ udid: String) async throws {
+        try await run(["spawn", udid, "notifyutil", "-p", MotionNotifications.shake], timeout: 30, udid: udid)
+    }
 }

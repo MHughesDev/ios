@@ -329,6 +329,18 @@ public actor DeviceManager {
         try await backend.openURL(udid: try usableUDID(id), url: url)
     }
 
+    public func shake(_ id: UUID) async throws {
+        try await backend.shake(udid: try usableUDID(id))
+    }
+
+    public func setOrientation(_ id: UUID, _ orientation: PhoneOrientation) async throws {
+        try await backend.setOrientation(udid: try usableUDID(id), orientation)
+    }
+
+    public func multiTouch(_ id: UUID, phase: TouchPhase, points: [PhonePoint]) async throws {
+        try await backend.multiTouch(udid: try usableUDID(id), phase: phase, points: points)
+    }
+
     public func install(app: URL, on id: UUID) async throws {
         try await backend.install(app: app, udid: try usableUDID(id))
     }

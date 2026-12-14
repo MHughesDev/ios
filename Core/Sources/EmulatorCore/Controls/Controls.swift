@@ -341,3 +341,11 @@ public enum NetworkConditions {
         "For an app under test, a URLProtocol or a local stub server can simulate slow or failing responses without leaving the app.",
     ]
 }
+
+// MARK: Motion
+
+public enum MotionNotifications {
+    /// What Simulator.app's Shake Gesture posts; UIKit in the simulator turns it into a motion event. Not public API: a
+    /// notification nobody listens to still succeeds, so a rename shows up only in the real-Mac check.
+    public static let shake = "com.apple.UIKit.SimulatorShake"
+}

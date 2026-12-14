@@ -242,4 +242,42 @@ final class ExtendedControlsBackendTests: XCTestCase {
         XCTAssertTrue(tools.isSubset(of: ["simctl", "xcodebuild"]), "\(tools)")
         XCTAssertEqual(lab.fake.setPathsSeen.count, 1)
     }
+
+    // MARK: Motion, orientation and multi-touch (the gaps IOS-E4 found)
+
+    func testShakePostsTheSimulatorNotification() async throws {
+        let lab = try await lab()
+        try await lab.manager.shake(lab.id)
+        XCTAssertEqual(lab.extra("notify-posted"), "com.apple.UIKit.SimulatorShake\n")
+        XCTAssertEqual(lab.calls("spawn").last, [lab.udid, "notifyutil", "-p", "com.apple.UIKit.SimulatorShake"])
+    }
+
+    func testOrientationAndMultiTouchAreUnsupportedWithoutABridgeCallAndPassThroughWithOne() async throws {
+        // The bridge as it is today: one finger, no orientation. A clear "unsupported" error, not a crash.
+        let plain = FakeIO()
+        let fake = try FakeXcrun()
+        let paths = EmulatorPaths(dataDirectory: try Fixtures.temporaryDirectory())
+        let backend = RealSimulatorBackend(paths: paths, xcrun: fake.executable, io: plain, bootTimeout: 20)
+        let manager = DeviceManager(
+            store: DeviceStore(directory: paths.devices), backend: backend, readiness: ReadinessPolicy(timeout: 3, pollInterval: 0.02))
+        let record = try await manager.start(try await manager.create(name: "Phone", spec: Fixtures.spec).id)
+        do { try await manager.setOrientation(record.id, .landscapeRight); XCTFail() } catch let error as BackendError {
+            XCTAssertEqual(error, .unavailable(DeviceGaps.orientation))
+            XCTAssertTrue(error.description.contains("Rotation is unsupported"))
+        }
+        do {
+            try await manager.multiTouch(record.id, phase: .down, points: [PhonePoint(x: 0.4, y: 0.5), PhonePoint(x: 0.6, y: 0.5)])
+            XCTFail()
+        } catch let error as BackendError {
+            XCTAssertEqual(error, .unavailable(DeviceGaps.multiTouch))
+        }
+        // A bridge that has the calls (a future Xcode, or a better bridge) is used, points clamped.
+        let capable = FakeIO()
+        capable.supportsOrientationAndMultiTouch = true
+        let backend2 = RealSimulatorBackend(paths: paths, xcrun: fake.executable, io: capable, bootTimeout: 20)
+        let udid = try XCTUnwrap(record.simulatorUDID)
+        try await backend2.setOrientation(udid: udid, .landscapeLeft)
+        try await backend2.multiTouch(udid: udid, phase: .move, points: [PhonePoint(x: -1, y: 0.5), PhonePoint(x: 2, y: 0.5)])
+        XCTAssertEqual(capable.events.filter { !$0.hasPrefix("open") }, ["orientation 3", "touches move 0.0,0.5 1.0,0.5"])
+    }
 }

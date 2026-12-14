@@ -185,7 +185,7 @@ final class PhoneWindowTests: XCTestCase {
         XCTAssertEqual(ControlAction.action(for: .rotateLeft), .rotate(clockwise: false))
         XCTAssertEqual(ControlAction.action(for: .rotateRight), .rotate(clockwise: true))
         XCTAssertEqual(ControlAction.action(for: .screenshot), .screenshot)
-        guard case .unsupported = ControlAction.action(for: .shake) else { return XCTFail("shake has no backend path yet") }
+        XCTAssertEqual(ControlAction.action(for: .shake), .shake)
         for control in DeviceControl.allCases { _ = ControlAction.action(for: control) }
     }
 

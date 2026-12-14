@@ -219,6 +219,16 @@ public actor RealSimulatorBackend: SimulatorBackend {
         try await simctl.biometric(udid, kind: kind, action: action)
     }
     public func openURL(udid: String, url: String) async throws { try await simctl.openURL(udid, url) }
+    public func shake(udid: String) async throws { try await simctl.shake(udid) }
+
+    public func setOrientation(udid: String, _ orientation: PhoneOrientation) async throws {
+        try await session(udid).setOrientation(orientation)
+    }
+
+    public func multiTouch(udid: String, phase: TouchPhase, points: [PhonePoint]) async throws {
+        let clamped = points.map { PhonePoint(x: min(max($0.x, 0), 1), y: min(max($0.y, 0), 1)) }
+        try await session(udid).touches(phase: phase, points: clamped)
+    }
 
     private func session(_ udid: String) async throws -> any SimulatorIOSession {
         if let existing = sessions[udid] { return existing }

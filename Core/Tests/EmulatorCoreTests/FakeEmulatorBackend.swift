@@ -144,6 +144,13 @@ actor FakeEmulatorBackend: SimulatorBackend {
         try control(udid, "biometric \(kind.rawValue) \(action.rawValue)")
     }
     func openURL(udid: String, url: String) async throws { try control(udid, "openurl \(url)") }
+    func shake(udid: String) async throws { try control(udid, "shake") }
+    func setOrientation(udid: String, _ orientation: PhoneOrientation) async throws {
+        throw BackendError.unavailable(DeviceGaps.orientation)
+    }
+    func multiTouch(udid: String, phase: TouchPhase, points: [PhonePoint]) async throws {
+        throw BackendError.unavailable(DeviceGaps.multiTouch)
+    }
 
     func runnerEndpoint(udid: String) async -> RunnerEndpoint? {
         runners[udid].map { RunnerEndpoint(port: $0.port, token: $0.token) }

@@ -107,6 +107,15 @@ Every request is checked against the vendored `controls.schema.json` before the 
 In the window the controls act on the device selected in the bar at the top (the running devices, read from the same
 device records the phone window writes), and the last result or error shows at the bottom.
 
+### Toolbar gaps closed or kept honest in IOS-E5
+
+| Toolbar control | State |
+| --- | --- |
+| Shake | Done: `simctl spawn <udid> notifyutil -p com.apple.UIKit.SimulatorShake`, the notification Simulator.app posts (not public API; a rename shows up only in the real-Mac check). Window only: `input_button` has no `shake` on this emulator's models. |
+| Rotate | The picture and skin turn; the simulator itself does **not**. `SimulatorIOSession.setOrientation` exists behind the backend protocol, but the bridge has no orientation call, so it fails with "Rotation is unsupported on this Xcode" and the window shows that notice. A session that gains the call is used without other changes. |
+| Pinch (multi-touch) | Unsupported: the bridge sends one finger at a time. `SimulatorBackend.multiTouch` and `SimulatorIOSession.touches` are the seam and fail with "Multi-touch (pinch) is unsupported on this Xcode"; the Indigo two-finger message is not implemented because it cannot be verified without a Mac. |
+| Volume | Unchanged: the experimental consumer-page HID path; where SimulatorKit lacks it the window shows "volume buttons are not supported by this Xcode". |
+
 ## The simulator backend (CoreSimulator core)
 
 `RealSimulatorBackend` (in `EmulatorCore`) is the real `SimulatorBackend`. It is headless: it runs `xcrun simctl` and
