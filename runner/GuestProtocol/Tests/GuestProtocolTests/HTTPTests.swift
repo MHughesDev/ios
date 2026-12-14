@@ -88,6 +88,11 @@ final class HTTPTests: XCTestCase {
         let r = host.send(raw: FakeHost.post(Data("nope".utf8)))
         XCTAssertEqual(r.first?.status, 200)
         XCTAssertEqual(try JSON.decode(r.first!.body).errorCode, "bad_params")
+        // The envelope is checked before authentication (guest-protocol.md, "Messages").
+        let unauthed = host.send(raw: FakeHost.post(Data("nope".utf8), bearer: nil))
+        XCTAssertEqual(unauthed.first?.status, 200)
+        XCTAssertEqual(try JSON.decode(unauthed.first!.body),
+                       ["id": nil, "error": ["code": "bad_params", "message": "the body is not a JSON object"]])
     }
 
     func testResponseSerialization() {

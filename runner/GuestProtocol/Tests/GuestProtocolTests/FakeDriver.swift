@@ -71,30 +71,19 @@ final class FakeDriver: RunnerDriver {
 /// request, and decodes the answers.
 final class FakeHost {
     let dispatcher: Dispatcher
-    var parser = HTTPRequestParser()
-    let router: RPCHTTPRouter
+    /// The connection code the XCUITest server runs (parser, router, dispatcher), with dispatch run inline.
+    var connection: RPCHTTPConnection
     var bearer: String? = FakeHost.token
     private var nextID = 1
 
     init(dispatcher: Dispatcher) {
         self.dispatcher = dispatcher
-        router = RPCHTTPRouter(tokenMatches: dispatcher.tokenMatches)
+        connection = RPCHTTPConnection(dispatcher: dispatcher, timeoutMs: 30_000)
     }
 
     /// Feeds raw bytes and returns the raw responses, as the server would write them.
     func send(raw: Data) -> [HTTPResponse] {
-        parser.feed(raw).map { event in
-            switch event {
-            case let .reject(r): return r
-            case let .request(req):
-                switch router.route(req) {
-                case let .respond(r): return r
-                case let .dispatch(parsed):
-                    let session = Session(preauthenticated: true)
-                    return router.response(dispatcher.handle(parsed: parsed, session: session), for: req)
-                }
-            }
-        }
+        connection.feed(raw) { work in work() }
     }
 
     static func post(_ body: Data, path: String = "/rpc", bearer: String? = FakeHost.token, extra: String = "") -> Data {

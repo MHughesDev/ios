@@ -40,8 +40,11 @@ public struct RPCRequest: Equatable {
         self.params = params
     }
 
-    /// Parses a request body. A body that is not a request object fails with `bad_params`; `id` is what the response
-    /// should carry then (the request's id when it had a usable one, otherwise nil, sent as JSON null).
+    /// Parses a request body and checks its envelope, in the order guest-protocol.md ("Messages") gives, before
+    /// authentication or anything else: (1) a body that is not JSON, not an object or without an integer `id`
+    /// fails with `bad_params` and no id (sent as JSON null); (2) a `method` that is missing or not a string fails
+    /// with `unknown_method` and the request's id; (3) a `params` that is present and not an object (`null`
+    /// included) fails with `bad_params` and the request's id. Which method names exist is the dispatcher's call.
     public static func parse(_ body: Data) -> Result<RPCRequest, RPCFailure> {
         guard let value = try? JSON.decode(body), let obj = value.objectValue else {
             return .failure(RPCFailure(id: nil, error: .badParams("the body is not a JSON object")))
@@ -49,12 +52,12 @@ public struct RPCRequest: Equatable {
         guard let id = obj["id"]?.intValue else {
             return .failure(RPCFailure(id: nil, error: .badParams("id must be an integer")))
         }
-        guard let method = obj["method"]?.stringValue, !method.isEmpty else {
-            return .failure(RPCFailure(id: id, error: .badParams("method must be a non-empty string")))
+        guard let method = obj["method"]?.stringValue else {
+            return .failure(RPCFailure(id: id, error: GuestError(.unknownMethod, "the request has no method name")))
         }
         var params: [String: JSON] = [:]
         switch obj["params"] {
-        case nil, .some(.null): break
+        case nil: break
         case let .some(.object(p)): params = p
         default:
             return .failure(RPCFailure(id: id, error: .badParams("params must be an object")))

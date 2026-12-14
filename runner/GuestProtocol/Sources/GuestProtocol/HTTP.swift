@@ -208,7 +208,10 @@ public struct RPCHTTPRouter {
         guard request.method == "POST" else {
             return .respond(.text(405, "use POST", close: !request.keepAlive))
         }
+        // The envelope is checked before authentication (guest-protocol.md, "Messages"): a request whose envelope is
+        // wrong gets its protocol error with status 200 whatever its header says.
         let parsed = RPCRequest.parse(request.body)
+        if case .failure = parsed { return .dispatch(parsed) }
         guard let auth = request.headers["authorization"], auth.hasPrefix("Bearer "),
               tokenMatches(String(auth.dropFirst("Bearer ".count)).trimmingCharacters(in: .whitespaces))
         else {
@@ -231,10 +234,71 @@ public struct RPCHTTPRouter {
         response(RPCResponse.error(id: id(parsed), GuestError(.timeout, "no answer within \(ms) ms")), for: request)
     }
 
+    /// Answers one HTTP request the way the loopback server does: route it, dispatch an RPC request with a fresh
+    /// pre-authenticated Session, and wrap the response (status 200). `perform` runs the dispatch where the driver
+    /// needs it (the XCUITest server: on the main thread, within `timeoutMs`) and returns nil when the time limit
+    /// passed, which is answered with `timeout`.
+    public func answer(_ request: HTTPRequest, dispatcher: Dispatcher, timeoutMs: Int,
+                       perform: RPCHTTPConnection.Perform) -> HTTPResponse
+    {
+        switch route(request) {
+        case let .respond(r):
+            return r
+        case let .dispatch(parsed):
+            let session = Session(preauthenticated: true)
+            guard let value = perform({ dispatcher.handle(parsed: parsed, session: session) }) else {
+                return timeoutResponse(parsed, after: timeoutMs, for: request)
+            }
+            return response(value, for: request)
+        }
+    }
+
     private func id(_ parsed: Result<RPCRequest, RPCFailure>) -> Int? {
         switch parsed {
         case let .success(r): return r.id
         case let .failure(f): return f.id
         }
+    }
+}
+
+/// One TCP connection of the loopback HTTP transport, free of any socket API: bytes in, responses out, in order.
+/// The XCUITest server (RunnerUITests/LoopbackServer.swift) feeds it what it receives and writes back what it
+/// returns; the conformance tests feed it the bytes DeviceLab would send.
+public struct RPCHTTPConnection {
+    /// Runs the dispatch closure where the driver needs it and returns its value, or nil when the time limit passed.
+    public typealias Perform = (@escaping () -> JSON) -> JSON?
+
+    public let dispatcher: Dispatcher
+    public let router: RPCHTTPRouter
+    public let timeoutMs: Int
+    private var parser: HTTPRequestParser
+    private var closed = false
+
+    public init(dispatcher: Dispatcher, timeoutMs: Int, parser: HTTPRequestParser = HTTPRequestParser()) {
+        self.dispatcher = dispatcher
+        self.timeoutMs = timeoutMs
+        self.parser = parser
+        router = RPCHTTPRouter(tokenMatches: dispatcher.tokenMatches)
+    }
+
+    /// Adds received bytes and returns the responses to write, in order. A response with `close` is the last one:
+    /// the caller writes it and closes the connection, and nothing after it is read or dispatched.
+    public mutating func feed(_ data: Data, perform: Perform) -> [HTTPResponse] {
+        guard !closed else { return [] }
+        var out: [HTTPResponse] = []
+        for event in parser.feed(data) {
+            let response: HTTPResponse
+            switch event {
+            case let .reject(r): response = r
+            case let .request(req):
+                response = router.answer(req, dispatcher: dispatcher, timeoutMs: timeoutMs, perform: perform)
+            }
+            out.append(response)
+            if response.close {
+                closed = true
+                break
+            }
+        }
+        return out
     }
 }

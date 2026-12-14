@@ -74,24 +74,23 @@ final class LoopbackServer {
     }
 }
 
-/// One TCP connection: its own parser, requests answered in order. Each request is authenticated by its bearer
-/// header in the router and dispatched with a fresh pre-authenticated Session (HTTP has no connection state).
+/// One TCP connection: GuestProtocol's `RPCHTTPConnection` (parser, router, dispatcher) answers its requests in
+/// order. Each request is authenticated by its bearer header in the router and dispatched with a fresh
+/// pre-authenticated Session (HTTP has no connection state). This class only moves bytes and runs each dispatch on
+/// the main thread within the time limit, so the protocol handling is the code the conformance tests play.
 private final class ConnectionHandler {
     private let conn: NWConnection
     private let queue: DispatchQueue
-    private let dispatcher: Dispatcher
     private let timeoutMs: Int
-    private let router: RPCHTTPRouter
-    private var parser = HTTPRequestParser()
+    private var rpc: RPCHTTPConnection
     private let onClose: (ConnectionHandler) -> Void
     private var closed = false
 
     init(_ conn: NWConnection, dispatcher: Dispatcher, timeoutMs: Int, onClose: @escaping (ConnectionHandler) -> Void) {
         self.conn = conn
-        self.dispatcher = dispatcher
         self.timeoutMs = timeoutMs
         self.onClose = onClose
-        router = RPCHTTPRouter(tokenMatches: dispatcher.tokenMatches)
+        rpc = RPCHTTPConnection(dispatcher: dispatcher, timeoutMs: timeoutMs)
         queue = DispatchQueue(label: "devicelab.runner.connection")
     }
 
@@ -118,12 +117,8 @@ private final class ConnectionHandler {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
             guard let self else { return }
             if let data, !data.isEmpty {
-                for event in self.parser.feed(data) {
-                    let response: HTTPResponse
-                    switch event {
-                    case let .reject(r): response = r
-                    case let .request(req): response = self.answer(req)
-                    }
+                let timeoutMs = self.timeoutMs
+                for response in self.rpc.feed(data, perform: { work in Self.onMain(work, timeoutMs: timeoutMs) }) {
                     if response.close {
                         // The final message sends FIN after the response; then the connection is released.
                         self.conn.send(content: response.serialized(), contentContext: .finalMessage, isComplete: true,
@@ -141,26 +136,17 @@ private final class ConnectionHandler {
         }
     }
 
-    /// Runs on this connection's queue; blocks it (not the main thread) until the main thread answers or the time
-    /// limit passes.
-    private func answer(_ req: HTTPRequest) -> HTTPResponse {
-        switch router.route(req) {
-        case let .respond(r):
-            return r
-        case let .dispatch(parsed):
-            let done = DispatchSemaphore(value: 0)
-            let box = ResultBox()
-            let dispatcher = self.dispatcher
-            let session = Session(preauthenticated: true)
-            DispatchQueue.main.async {
-                box.value = dispatcher.handle(parsed: parsed, session: session)
-                done.signal()
-            }
-            guard done.wait(timeout: .now() + .milliseconds(timeoutMs)) == .success, let value = box.value else {
-                return router.timeoutResponse(parsed, after: timeoutMs, for: req)
-            }
-            return router.response(value, for: req)
+    /// Runs `work` on the main thread, where XCUIElement calls must be made, and blocks this connection's queue (not
+    /// the main thread) until it answers; nil when the time limit passes first (the work still finishes there).
+    private static func onMain(_ work: @escaping () -> JSON, timeoutMs: Int) -> JSON? {
+        let done = DispatchSemaphore(value: 0)
+        let box = ResultBox()
+        DispatchQueue.main.async {
+            box.value = work()
+            done.signal()
         }
+        guard done.wait(timeout: .now() + .milliseconds(timeoutMs)) == .success else { return nil }
+        return box.value
     }
 }
 

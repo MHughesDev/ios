@@ -12,8 +12,9 @@ final class DispatcherTests: XCTestCase {
         XCTAssertEqual(r?["guest"], ["name": "devicelab-ios-runner", "version": "0.1.0"])
         XCTAssertEqual(r?["os"], ["family": "ios", "version": "18.2"])
         XCTAssertEqual(r?["capabilities"], ["health", "hello", "tap", "ui_tree"])
-        // Methods the driver does not implement are not answered either.
-        XCTAssertEqual(host.call("swipe", ["x1": 1, "y1": 1, "x2": 2, "y2": 2]).errorCode, "unknown_method")
+        // A method /1 defines that the driver does not implement is unsupported, not unknown.
+        XCTAssertEqual(host.call("swipe", ["x1": 1, "y1": 1, "x2": 2, "y2": 2]).errorCode, "unsupported")
+        XCTAssertEqual(host.call("exec", ["argv": ["true"]]).errorCode, "unsupported")
     }
 
     func testAllCapabilitiesAdvertisedWhenImplemented() {
@@ -39,7 +40,9 @@ final class DispatcherTests: XCTestCase {
         XCTAssertEqual(host.call("health").result?["ok"], true)
         XCTAssertNotNil(host.hello().result)
         XCTAssertNotNil(host.hello().result, "over HTTP each hello answers with the current set")
-        XCTAssertEqual(host.hello(token: "wrong-token-wrong-token-wrong").errorCode, "unauthorized")
+        // The header is the only authentication over HTTP: hello's token parameter is ignored.
+        XCTAssertNotNil(host.hello(token: "wrong-token-wrong-token-wrong").result)
+        XCTAssertNotNil(host.call("hello", ["protocol": "devicelab-guest/1"]).result)
     }
 
     func testStreamSessionsNeedHelloFirstAndOnlyOnce() {
@@ -57,6 +60,14 @@ final class DispatcherTests: XCTestCase {
         XCTAssertEqual(call("health").result?["ok"], true)
         XCTAssertEqual(call("hello", hello).errorCode, "bad_params")
         XCTAssertEqual(call("health").result?["ok"], true, "still authenticated after a second hello")
+    }
+
+    func testStreamHelloChecksTheTokenBeforeTheProtocol() {
+        let (host, _) = makeHost()
+        let r = host.dispatcher.handle(
+            RPCRequest(id: 1, method: "hello", params: ["protocol": "devicelab-guest/99", "token": "nope"]),
+            session: Session())
+        XCTAssertEqual(r.errorCode, "unauthorized")
     }
 
     func testHelloChecksTheProtocol() {
@@ -86,7 +97,10 @@ final class DispatcherTests: XCTestCase {
         XCTAssertEqual(answer(#"{"method": "hello"}"#)["id"], .null)
         XCTAssertEqual(answer(#"{"id": "1", "method": "hello"}"#).errorCode, "bad_params")
         XCTAssertEqual(answer(#"{"id": true, "method": "hello"}"#).errorCode, "bad_params")
-        XCTAssertEqual(answer(#"{"id": 7}"#), ["id": 7, "error": ["code": "bad_params", "message": "method must be a non-empty string"]])
+        XCTAssertEqual(answer(#"{"id": 7}"#), ["id": 7, "error": ["code": "unknown_method", "message": "the request has no method name"]])
+        XCTAssertEqual(answer(#"{"id": 7, "method": ""}"#).errorCode, "unknown_method")
+        XCTAssertEqual(answer(#"{"id": 7, "params": []}"#).errorCode, "unknown_method", "method before params")
+        XCTAssertEqual(answer(#"{"id": 8, "method": "health", "params": null}"#).errorCode, "bad_params")
         XCTAssertEqual(answer(#"{"id": 8, "method": "hello", "params": []}"#).errorCode, "bad_params")
         XCTAssertEqual(answer(#"{"id": 9, "method": "health"}"#)["id"], 9)
     }
