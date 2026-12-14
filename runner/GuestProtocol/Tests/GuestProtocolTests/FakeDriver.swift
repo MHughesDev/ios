@@ -103,7 +103,9 @@ final class FakeHost {
         let responses = send(raw: FakeHost.post(body.encoded(), bearer: bearer))
         precondition(responses.count == 1, "expected one response, got \(responses)")
         let decoded = try! JSON.decode(responses[0].body)
-        precondition(decoded["id"] == .int(id), "id mismatch in \(decoded)")
+        // A 401 never reads the body, so its id is always null; every other response echoes the request's id.
+        let want: JSON = responses[0].status == 401 ? .null : .int(id)
+        precondition(decoded["id"] == want, "id mismatch in \(decoded)")
         return (responses[0].status, decoded)
     }
 
