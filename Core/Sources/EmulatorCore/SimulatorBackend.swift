@@ -65,6 +65,28 @@ public protocol SimulatorBackend: Sendable {
     /// Puts text on the simulator's pasteboard, for what the HID keyboard cannot type (characters outside the US layout).
     func pasteboard(udid: String, text: String) async throws
 
+    /// The simulator's pasteboard text, or nil when it holds none.
+    func pasteboardText(udid: String) async throws -> String?
+
+    // MARK: Extended controls (IOS-E5)
+
+    func setLocation(udid: String, _ point: Coordinate) async throws
+    /// Moves the device along the route at its speed, then leaves it at the last point.
+    func playRoute(udid: String, _ route: Route) async throws
+    /// Stops a route and removes the simulated location.
+    func clearLocation(udid: String) async throws
+    func setAppearance(udid: String, _ appearance: Appearance) async throws
+    func setIncreasedContrast(udid: String, _ enabled: Bool) async throws
+    /// Overrides the given status bar fields; fields not given keep an earlier override.
+    func overrideStatusBar(udid: String, _ override: StatusBarOverride) async throws
+    func clearStatusBar(udid: String) async throws
+    /// Delivers a push as if from APNs. Fails when the app is not installed.
+    func pushNotification(udid: String, bundleID: String, payload: Data) async throws
+    /// Grants, revokes or resets a privacy permission. Fails when the app is not installed.
+    func setPermission(udid: String, bundleID: String, service: PrivacyService, action: PrivacyAction) async throws
+    func biometric(udid: String, kind: BiometricKind, action: BiometricAction) async throws
+    func openURL(udid: String, url: String) async throws
+
     /// Where the device's UI runner listens, once it was started; nil without one.
     func runnerEndpoint(udid: String) async -> RunnerEndpoint?
 }
@@ -90,6 +112,17 @@ public actor StubSimulatorBackend: SimulatorBackend {
         case key(UInt32, Bool)
         case button(HardwareButton, Bool)
         case pasteboard(String)
+        case setLocation(Coordinate)
+        case playRoute(Route)
+        case clearLocation
+        case setAppearance(Appearance)
+        case setIncreasedContrast(Bool)
+        case overrideStatusBar(StatusBarOverride)
+        case clearStatusBar
+        case pushNotification(bundleID: String, payload: Data)
+        case setPermission(bundleID: String, service: PrivacyService, action: PrivacyAction)
+        case biometric(BiometricKind, BiometricAction)
+        case openURL(String)
     }
 
     public static let defaultCatalog = BackendCatalog(
@@ -103,6 +136,7 @@ public actor StubSimulatorBackend: SimulatorBackend {
 
     public private(set) var calls: [Call] = []
     public private(set) var booted: Set<String> = []
+    public private(set) var pasteboardContents: String?
     private var simulators: Set<String> = []
     private let stubCatalog: BackendCatalog
     /// When set, the next call fails with this error (and the setting clears).
@@ -196,7 +230,68 @@ public actor StubSimulatorBackend: SimulatorBackend {
 
     public func pasteboard(udid: String, text: String) async throws {
         try check(udid)
+        pasteboardContents = text
         calls.append(.pasteboard(text))
+    }
+
+    public func pasteboardText(udid: String) async throws -> String? {
+        try check(udid)
+        return pasteboardContents
+    }
+
+    public func setLocation(udid: String, _ point: Coordinate) async throws {
+        try check(udid)
+        calls.append(.setLocation(point))
+    }
+
+    public func playRoute(udid: String, _ route: Route) async throws {
+        try check(udid)
+        calls.append(.playRoute(route))
+    }
+
+    public func clearLocation(udid: String) async throws {
+        try check(udid)
+        calls.append(.clearLocation)
+    }
+
+    public func setAppearance(udid: String, _ appearance: Appearance) async throws {
+        try check(udid)
+        calls.append(.setAppearance(appearance))
+    }
+
+    public func setIncreasedContrast(udid: String, _ enabled: Bool) async throws {
+        try check(udid)
+        calls.append(.setIncreasedContrast(enabled))
+    }
+
+    public func overrideStatusBar(udid: String, _ override: StatusBarOverride) async throws {
+        try check(udid)
+        calls.append(.overrideStatusBar(override))
+    }
+
+    public func clearStatusBar(udid: String) async throws {
+        try check(udid)
+        calls.append(.clearStatusBar)
+    }
+
+    public func pushNotification(udid: String, bundleID: String, payload: Data) async throws {
+        try check(udid)
+        calls.append(.pushNotification(bundleID: bundleID, payload: payload))
+    }
+
+    public func setPermission(udid: String, bundleID: String, service: PrivacyService, action: PrivacyAction) async throws {
+        try check(udid)
+        calls.append(.setPermission(bundleID: bundleID, service: service, action: action))
+    }
+
+    public func biometric(udid: String, kind: BiometricKind, action: BiometricAction) async throws {
+        try check(udid)
+        calls.append(.biometric(kind, action))
+    }
+
+    public func openURL(udid: String, url: String) async throws {
+        try check(udid)
+        calls.append(.openURL(url))
     }
 
     public func runnerEndpoint(udid: String) async -> RunnerEndpoint? { nil }

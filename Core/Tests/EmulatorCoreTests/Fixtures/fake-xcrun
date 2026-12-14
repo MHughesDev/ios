@@ -6,10 +6,15 @@
 #   springboard       "never": SpringBoard never comes up
 #   runner_exit       a number: `xcodebuild test-without-building` prints a failure and exits with it
 #   fail_create       any text: `simctl create` fails with it
+#   installed_apps    bundle identifiers (one per line) installed besides every com.apple.* app
+#   fail_notifyutil   any text: `simctl spawn <udid> notifyutil` fails with it
+# Per-device state of the extended controls (location, appearance, status bar, pasteboard, pushes) is kept as files
+# in $FAKE_XCRUN_DIR/extra, named <udid>.<what>.
 set -u
 dir="${FAKE_XCRUN_DIR:?}"
 state="$dir/set-state"
-mkdir -p "$state" "$dir/config"
+mkdir -p "$state" "$dir/config" "$dir/extra"
+extra="$dir/extra"
 printf '%s\n' "$(printf '%s\t' "$@")" >> "$dir/log"
 
 knob() { [ -f "$dir/config/$1" ] && cat "$dir/config/$1" || printf '%s' "${2:-}"; }
@@ -18,6 +23,13 @@ setfield() { # udid key value
   grep -v "^$2=" "$state/$1" > "$state/$1.tmp" || true
   printf '%s=%s\n' "$2" "$3" >> "$state/$1.tmp"
   mv "$state/$1.tmp" "$state/$1"
+}
+booted() { # udid: the simulator must be booted to take a control
+  if [ "$(field "$1" state)" != Booted ]; then echo "Unable to $cmd in current state: Shutdown" >&2; exit 149; fi
+}
+installed() { # bundle id
+  case "$1" in com.apple.*) return 0 ;; esac
+  [ -f "$dir/config/installed_apps" ] && grep -qxF "$1" "$dir/config/installed_apps"
 }
 need() { # udid
   if [ ! -f "$state/$1" ]; then printf 'Invalid device: %s\n' "$1" >&2; exit 164; fi
@@ -135,6 +147,17 @@ JSON
   spawn)
     need "$1"
     if [ "$(field "$1" state)" != Booted ]; then echo "Unable to spawn in current state: Shutdown" >&2; exit 149; fi
+    if [ "${2:-}" = notifyutil ]; then
+      fail="$(knob fail_notifyutil)"
+      if [ -n "$fail" ]; then printf '%s\n' "$fail" >&2; exit 1; fi
+      udid="$1"; shift 2
+      case "${1:-}" in
+        -s) printf '%s=%s\n' "$2" "$3" >> "$extra/$udid.notify-state" ;;
+        -p) printf '%s\n' "$2" >> "$extra/$udid.notify-posted" ;;
+        *) echo "notifyutil: bad arguments" >&2; exit 1 ;;
+      esac
+      exit 0
+    fi
     printf 'PID\tStatus\tLabel\n'
     printf '120\t0\tcom.apple.backboardd\n'
     if [ "$(knob springboard)" != never ]; then printf '121\t0\tUIKitApplication:com.apple.springboard[0x1]\n'; fi
@@ -146,6 +169,65 @@ JSON
       --type=png) printf '\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x04\x00\0\0\x08\x00\x08\x06\0\0\0' ;;
       *) printf '\xff\xd8\xff\xc0\x00\x11\x08\x00\x10\x00\x08\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01\xff\xd9' ;;
     esac
+    ;;
+  location)
+    need "$1"; booted "$1"
+    udid="$1"; sub="${2:-}"; shift 2
+    case "$sub" in
+      set) printf '%s\n' "$1" > "$extra/$udid.location" ;;
+      start) printf '%s\n' "$*" > "$extra/$udid.route" ;;
+      clear) rm -f "$extra/$udid.location" "$extra/$udid.route" ;;
+      *) echo "fake xcrun: unknown location command $sub" >&2; exit 2 ;;
+    esac
+    ;;
+  ui)
+    need "$1"; booted "$1"
+    case "${2:-}" in
+      appearance) printf '%s\n' "$3" > "$extra/$1.appearance" ;;
+      increase_contrast) printf '%s\n' "$3" > "$extra/$1.contrast" ;;
+      *) echo "fake xcrun: unknown ui setting ${2:-}" >&2; exit 2 ;;
+    esac
+    ;;
+  status_bar)
+    need "$1"; booted "$1"
+    udid="$1"; sub="${2:-}"; shift 2
+    case "$sub" in
+      override) printf '%s\n' "$*" >> "$extra/$udid.status-bar" ;;
+      clear) rm -f "$extra/$udid.status-bar" ;;
+      *) echo "fake xcrun: unknown status_bar command $sub" >&2; exit 2 ;;
+    esac
+    ;;
+  get_app_container)
+    need "$1"; booted "$1"
+    if installed "$2"; then printf '/fake/containers/%s.app\n' "$2"; else
+      echo "An error was encountered processing the command (domain=NSPOSIXErrorDomain, code=2):" >&2
+      echo "No such file or directory" >&2
+      exit 2
+    fi
+    ;;
+  push)
+    need "$1"; booted "$1"
+    if ! installed "$2"; then echo "Unable to find app $2" >&2; exit 1; fi
+    if ! grep -q '"aps"' "$3"; then echo "push payload has no aps" >&2; exit 1; fi
+    cp "$3" "$extra/$1.push.$2.json"
+    ;;
+  privacy)
+    need "$1"; booted "$1"
+    case "$2" in grant|revoke|reset) ;; *) echo "fake xcrun: bad privacy action $2" >&2; exit 2 ;; esac
+    printf '%s %s %s\n' "$2" "$3" "${4:-}" >> "$extra/$1.privacy"
+    ;;
+  openurl)
+    need "$1"; booted "$1"
+    printf '%s\n' "$2" >> "$extra/$1.urls"
+    ;;
+  pbcopy)
+    need "$1"; booted "$1"
+    cat > "$extra/$1.pasteboard"
+    ;;
+  pbpaste)
+    need "$1"; booted "$1"
+    [ -f "$extra/$1.pasteboard" ] && cat "$extra/$1.pasteboard"
+    exit 0
     ;;
   *) echo "fake xcrun: unknown simctl command $cmd" >&2; exit 2 ;;
 esac

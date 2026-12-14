@@ -10,8 +10,12 @@ public enum EmulatorControlProtocol {
     /// The methods the emulator serves besides the always-served ones, in `hello`'s `capabilities`. A capability is
     /// listed only where it is implemented: no snapshots (CoreSimulator has none), no `set_display` (every model's
     /// display is fixed), no `set_rotation` (the bridge sends no orientation yet), no `input_pointer` (touch screen),
-    /// and none of the extended controls (IOS-E5).
-    public static let capabilities = ["input_touch", "input_key", "input_text", "input_button"]
+    /// and no `set_network`: `simctl` cannot shape a simulator's network (`NetworkConditions`). The other extended
+    /// controls are served (IOS-E5).
+    public static let capabilities = [
+        "set_location", "set_appearance", "set_battery", "push_notification", "set_permission", "set_status_bar", "biometric",
+        "clipboard_get", "clipboard_set", "input_touch", "input_key", "input_text", "input_button",
+    ]
     /// Methods `/1` defines that need no capability.
     static let alwaysServed: Set<String> = [
         "hello", "health", "logs", "list", "shutdown", "create", "start", "stop", "reset", "delete", "screen",

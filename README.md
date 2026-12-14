@@ -54,11 +54,40 @@ ios-emulator --headless --data-dir D   # serves devicelab-emu/1 on 127.0.0.1; to
 Headless mode serves DeviceLab's host contract, `devicelab-emu/1`: loopback only, a per-run token, JSON lines.
 The protocol is specified in DeviceLab (`docs/api/emulator-protocol.md`). The conformance vectors DeviceLab publishes are
 vendored in `Core/conformance/` (pinned SHA, `Core/scripts/fetch-conformance.sh`) and played in CI against a fake backend
-(`swift test --package-path Core`). Declared capabilities: `input_touch`, `input_key`, `input_text`, `input_button`;
-screens: `frames` (JPEG). Snapshots, rotation, display changes and the extended controls are not offered.
+(`swift test --package-path Core`). Declared capabilities: the extended controls `set_location`, `set_appearance`,
+`set_battery`, `push_notification`, `set_permission`, `set_status_bar`, `biometric`, `clipboard_get`, `clipboard_set`
+(see [Extended controls](#extended-controls)) and `input_touch`, `input_key`, `input_text`, `input_button`; screens:
+`frames` (JPEG). Snapshots, rotation, display changes and `set_network` are not offered.
 
 Devices are kept in `~/Library/Application Support/iOS Emulator/Devices`, one JSON file each
 (`IOS_EMULATOR_HOME` overrides the base directory).
+
+## Extended controls
+
+Like the Android Emulator's: the **Extended Controls** window (Window menu, or the `…` button on the side toolbar,
+Shift-Command-E) and `devicelab-emu/1` drive the same methods of `DeviceManager`, which call the simulator backend.
+They act on a running device and need nothing but `simctl` (and, for biometrics, `notifyutil` inside the simulator).
+Nothing here opens Simulator.app.
+
+| Control | Window | `devicelab-emu/1` | How, and what it cannot do |
+| --- | --- | --- | --- |
+| Location | A point; a GPX route played at a speed (walk, run, cycle, drive, freeway) | `set_location` (a point) | `simctl location set` / `start --speed` / `clear`. simctl takes latitude and longitude only: the protocol's optional `altitude` and `accuracy` are accepted and ignored. A GPX file's track points are used (else route points, else waypoints); more than 500 points are thinned evenly. There is no route method in the protocol, so a route is window-only. |
+| Network conditions | An explanation | not declared (`set_network` answers `unsupported`) | **Not supported.** simctl has no network shaping, and a simulator uses the Mac's network directly: shaping it means shaping the whole Mac (Network Link Conditioner, administrator rights) or running a system-wide proxy. The emulator changes neither, because both reach outside the simulator. The window lists the alternatives. |
+| Appearance | Light, dark, increased contrast | `set_appearance` (light, dark) | `simctl ui appearance` and `ui increase_contrast`. Increased contrast is window-only: the protocol's enum has no such value. |
+| Battery | Level and state | `set_battery` | `simctl status_bar override --batteryLevel --batteryState`. **Display only:** the simulator has no battery, so apps reading `UIDevice.batteryLevel` see nothing. |
+| Status bar | Time, data network, Wi-Fi and cellular bars, operator; clear | `set_status_bar` (`override`, or `clear: true`) | `simctl status_bar override` / `clear`. Overrides add up until cleared; `clear` also removes the battery override. |
+| Push notifications | Bundle id and a JSON payload | `push_notification` | `simctl push` with the payload in a private temporary file (removed at once). The payload needs an `aps` object and is at most 4096 bytes. The app must be installed (checked with `simctl get_app_container`), else `failed`. |
+| Privacy permissions | Service, grant, revoke or reset, per app | `set_permission` | `simctl privacy`. The services are simctl's (`all`, `calendar`, `contacts`, `contacts-limited`, `location`, `location-always`, `photos`, `photos-add`, `media-library`, `microphone`, `motion`, `reminders`, `siri`); camera and notifications are not among them. The app must be installed. |
+| Biometrics | Enrol, unenrol, matching, not matching | `biometric` (`enroll`, `unenroll`, `match`, `nonmatch`) | Face ID or Touch ID by model (`BiometricKind.forModel`: the iPhone SE, iPad mini and iPad Air have Touch ID, the rest Face ID). It runs `simctl spawn <udid> notifyutil` to set and post the Darwin notifications Simulator.app uses (`com.apple.BiometricKit.enrollmentChanged`, `com.apple.BiometricKit_Sim.pearl` or `.fingerTouch` `.match` / `.nomatch`). **These are not public API:** the names live in one place (`Controls/Controls.swift`, `BiometricNotifications`) and a notification nobody listens to still succeeds, so an Xcode that renames them shows up only in the real-Mac check. |
+| Clipboard | Mac to simulator and back | `clipboard_get`, `clipboard_set` | `simctl pbcopy` / `pbpaste`. Text only, at most 1 MiB; `clipboard_get` answers `{"text": null}` when the pasteboard holds no text. |
+| Open URL | A URL field | none (window only) | `simctl openurl`. The URL needs a scheme. |
+
+Every request is checked against the vendored `controls.schema.json` before the device is looked at (`bad_params`);
+`ControlSchemas` mirrors it by hand and a test runs both over the same requests. A control on a device that is not
+`running` is `invalid_state`.
+
+In the window the controls act on the device selected in the bar at the top (the running devices, read from the same
+device records the phone window writes), and the last result or error shows at the bottom.
 
 ## The simulator backend (CoreSimulator core)
 

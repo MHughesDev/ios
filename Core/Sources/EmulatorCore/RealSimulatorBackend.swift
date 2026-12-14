@@ -190,6 +190,36 @@ public actor RealSimulatorBackend: SimulatorBackend {
         try await simctl.pasteboardCopy(udid, text: text)
     }
 
+    public func pasteboardText(udid: String) async throws -> String? {
+        try await simctl.pasteboardText(udid)
+    }
+
+    // MARK: Extended controls (IOS-E5)
+
+    public func setLocation(udid: String, _ point: Coordinate) async throws { try await simctl.setLocation(udid, point) }
+    public func playRoute(udid: String, _ route: Route) async throws { try await simctl.startRoute(udid, route) }
+    public func clearLocation(udid: String) async throws { try await simctl.clearLocation(udid) }
+    public func setAppearance(udid: String, _ appearance: Appearance) async throws {
+        try await simctl.setAppearance(udid, appearance)
+    }
+    public func setIncreasedContrast(udid: String, _ enabled: Bool) async throws {
+        try await simctl.setIncreasedContrast(udid, enabled)
+    }
+    public func overrideStatusBar(udid: String, _ override: StatusBarOverride) async throws {
+        try await simctl.overrideStatusBar(udid, override)
+    }
+    public func clearStatusBar(udid: String) async throws { try await simctl.clearStatusBar(udid) }
+    public func pushNotification(udid: String, bundleID: String, payload: Data) async throws {
+        try await simctl.push(udid, bundleID: bundleID, payload: payload)
+    }
+    public func setPermission(udid: String, bundleID: String, service: PrivacyService, action: PrivacyAction) async throws {
+        try await simctl.setPermission(udid, bundleID: bundleID, service: service, action: action)
+    }
+    public func biometric(udid: String, kind: BiometricKind, action: BiometricAction) async throws {
+        try await simctl.biometric(udid, kind: kind, action: action)
+    }
+    public func openURL(udid: String, url: String) async throws { try await simctl.openURL(udid, url) }
+
     private func session(_ udid: String) async throws -> any SimulatorIOSession {
         if let existing = sessions[udid] { return existing }
         guard let io else {
