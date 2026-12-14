@@ -166,7 +166,8 @@ final class DeviceManagementTests: XCTestCase {
         XCTAssertNil(copy.control)  // the copy is the person's own, not DeviceLab's
         XCTAssertNotEqual(copy.id, created.id)
         XCTAssertNotEqual(copy.simulatorUDID, created.simulatorUDID)
-        XCTAssertNil(manager.store.guestToken(id: copy.id))
+        let copyToken = manager.store.guestToken(id: copy.id)
+        XCTAssertNil(copyToken)
         let calls = await backend.calls
         XCTAssertEqual(calls.last, .clone(try XCTUnwrap(created.simulatorUDID), try XCTUnwrap(copy.simulatorUDID)))
         let second = try await manager.duplicate(created.id)
