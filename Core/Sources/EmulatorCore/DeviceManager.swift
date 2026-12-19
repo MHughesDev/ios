@@ -137,7 +137,7 @@ public actor DeviceManager {
     @discardableResult
     public func continueStart(_ op: Operation) async throws -> DeviceRecord {
         var record = try device(op.id)
-        guard isCurrent(op) else { return record }
+        guard isCurrent(op), record.state == .starting else { return record }
         do {
             let udid = try udid(record)
             try await backend.boot(udid: udid, guestToken: store.guestToken(id: op.id))
@@ -176,6 +176,7 @@ public actor DeviceManager {
     @discardableResult
     public func continueStop(_ op: Operation) async throws -> DeviceRecord {
         var record = try device(op.id)
+        guard isCurrent(op), record.state == .stopping else { return record }
         do {
             try await backend.shutdown(udid: try udid(record))
             guard isCurrent(op), record.state == .stopping else { return try device(op.id) }
@@ -203,13 +204,18 @@ public actor DeviceManager {
     @discardableResult
     public func continueReset(_ op: Operation) async throws -> DeviceRecord {
         var record = try device(op.id)
+        guard isCurrent(op), record.state == .resetting else { return record }
         do {
             let udid = try udid(record)
             if op.wasAlive { try await backend.shutdown(udid: udid) }
+            guard isCurrent(op) else { return try device(op.id) }
             try await backend.erase(udid: udid)
+            guard isCurrent(op) else { return try device(op.id) }
             if op.wasAlive {
                 try await backend.boot(udid: udid, guestToken: store.guestToken(id: op.id))
+                guard isCurrent(op) else { return try await overtaken(op, udid: udid) }
                 let readiness = try await waitUntilReady(udid, op: op)
+                guard isCurrent(op) else { return try await overtaken(op, udid: udid) }
                 if !readiness.isReady { try quarantine(&record, readiness, event: .resetFailed) }
                 else { try apply(.resetRunning, to: &record) }
                 return record
