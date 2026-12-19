@@ -8,6 +8,24 @@ final class DeviceManagerTests: XCTestCase {
         return (DeviceManager(store: store, backend: backend), backend)
     }
 
+    func testLateContinuationsDoNotTouchRestartedSimulator() async throws {
+        let (manager, backend) = try makeManager()
+        let phone = try await manager.create(name: "Phone", spec: Fixtures.spec)
+        let reset = try await manager.beginReset(phone.id)
+        _ = try await manager.continueReset(reset)
+        let start = try await manager.beginStart(phone.id)
+        _ = try await manager.continueStart(start)
+        let stop = try await manager.beginStop(phone.id)
+        _ = try await manager.continueStop(stop)
+        _ = try await manager.start(phone.id)
+        let before = await backend.calls
+        _ = try await manager.continueStop(stop)
+        _ = try await manager.continueReset(reset)
+        _ = try await manager.continueStart(start)
+        let after = await backend.calls
+        XCTAssertEqual(after, before)
+    }
+
     func testLifecycleThroughTheBackend() async throws {
         let (manager, backend) = try makeManager()
         let created = try await manager.create(name: "Phone", spec: Fixtures.spec)
