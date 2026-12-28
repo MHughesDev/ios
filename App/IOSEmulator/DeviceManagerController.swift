@@ -38,7 +38,7 @@ final class DeviceManagerController: ObservableObject {
     /// Reads the devices and what Xcode can make from. Without Xcode the list still shows; only the sheet is empty.
     func refresh() async {
         do {
-            rows = try await manager.rows()
+            rows = try await manager.rows().filter { $0.record.control == nil }
         } catch {
             message = String(describing: error)
         }
@@ -101,7 +101,9 @@ final class DeviceManagerController: ObservableObject {
 /// own, and the phone window never learned of either).
 enum SharedDevices {
     static let store = DeviceStore.userDefault()
-    static let manager = DeviceManager(store: store, backend: SimulatorBridge.makeBackend())
+    // Interactive controls use simctl, frames and HID directly. Only DeviceLab's
+    // headless launcher needs XCUITest, which may not see a private device set.
+    static let manager = DeviceManager(store: store, backend: RealSimulatorBackend(io: SimulatorBridge.makeProvider()))
     static let observer: DeviceStoreObserver = {
         let watcher = DeviceStoreObserver(store: store)
         Task { await watcher.start() }

@@ -37,10 +37,17 @@ final class PhoneController: ObservableObject {
     private static let topKey = "phone.alwaysOnTop"
 
     private var manager: DeviceManager?
-    private var deviceID: UUID?
+    @Published private(set) var deviceID: UUID?
+    @Published private(set) var busy = false
+    @Published private(set) var isFullScreen = false
+    weak var phoneWindow: NSWindow?
+    private var fullScreenView: NSView?
+    private static let lastDeviceKey = "phone.lastDevice"
+
+    var canInteract: Bool { !busy && (state == .running || state == .quarantined) }
     private var frameTask: Task<Void, Never>?
     private var inputTask: Task<Void, Never>?
-    private let input = AsyncStream<InputEvent>.makeStream()
+    private let input = AsyncStream<(UUID, InputEvent)>.makeStream()
     private var noticeTask: Task<Void, Never>?
     private var followTask: Task<Void, Never>?
 
@@ -87,48 +94,99 @@ final class PhoneController: ObservableObject {
 
     // MARK: Device
 
-    /// Picks the first device (a running one first) or creates a default iPhone, starts it and begins polling frames.
     func boot() async {
         guard manager == nil, !demo else { return }
-        let manager = SharedDevices.manager
-        self.manager = manager
+        manager = SharedDevices.manager
         follow()
         let events = input.stream
         inputTask = Task { [weak self] in
-            for await event in events {
+            for await (id, event) in events {
                 guard let self else { return }
-                await self.deliver(event)
+                await self.deliver(event, to: id)
             }
         }
+        await open()
+    }
+
+    /// Switching only changes the displayed device. Stop is a separate, explicit action.
+    func open(_ id: UUID? = nil) async {
+        guard let manager, !busy else { return }
+        busy = true
+        defer { busy = false }
+        clearFrame()
         do {
-            var record: DeviceRecord
-            let existing = try await manager.devices()
-            if let first = existing.first(where: { $0.state == .running }) ?? existing.first {
-                record = first
+            let record: DeviceRecord
+            if let id {
+                record = try await manager.device(id)
             } else {
-                let catalog = try await manager.catalog()
-                guard let runtime = catalog.runtimes.first else {
-                    throw BackendError.unavailable("no iOS runtime is installed (Xcode > Settings > Components)")
+                let lastID = UserDefaults.standard.string(forKey: Self.lastDeviceKey).flatMap { UUID(uuidString: $0) }
+                if let saved = PhoneFollow.preferred(in: try await manager.devices(), lastID: lastID) {
+                    record = saved
+                } else {
+                    let options = try await manager.newDeviceOptions()
+                    guard let runtime = options.defaultRuntime else {
+                        throw BackendError.unavailable("No iOS runtime installed. \(RuntimeHelp.summary)")
+                    }
+                    guard let model = options.defaultModel else {
+                        throw BackendError.unavailable("No simulator models available. Check Xcode settings.")
+                    }
+                    status = "Creating \(model.name)…"
+                    record = try await manager.create(model: model, runtime: runtime, name: nil)
                 }
-                guard
-                    let chosen = catalog.models.first(where: { $0.name == "iPhone 16" })
-                        ?? catalog.models.first(where: { $0.family == .phone })
-                else { throw BackendError.unavailable("this Xcode has no iPhone device type") }
-                status = "Creating \(chosen.name)…"
-                record = try await manager.create(
-                    name: chosen.name,
-                    spec: DeviceSpec(model: chosen, runtime: runtime, display: DisplayCatalog.display(for: chosen)))
             }
             adopt(record)
-            if record.state != .running {
-                status = "Starting \(record.name)…"
-                record = try await manager.start(record.id)
-                adopt(record)
+            status = "Opening \(record.name)…"
+            state = .starting
+            let opened = try await manager.openInWindow(record.id)
+            displayRecord(opened)
+            if opened.state == .running || opened.state == .quarantined {
+                UserDefaults.standard.set(opened.id.uuidString, forKey: Self.lastDeviceKey)
             }
-            startFrames()
         } catch {
-            status = String(describing: error)
+            status = "\(error)\nOpen Devices to check the runtime or select another device."
             state = .error
+        }
+    }
+
+    func stop(_ id: UUID) async {
+        guard let manager, !busy else { return }
+        busy = true
+        defer { busy = false }
+        if deviceID == id {
+            clearFrame()
+            state = .stopping
+            status = "Stopping \(deviceName)…"
+        }
+        do {
+            let record = try await manager.stopInWindow(id)
+            if deviceID == id { displayRecord(record) }
+            else if let error = record.lastError { show(error) }
+        } catch {
+            if deviceID == id {
+                state = .error
+                status = String(describing: error)
+            } else { show(String(describing: error)) }
+        }
+    }
+
+    private func clearFrame() {
+        frameTask?.cancel()
+        frameTask = nil
+        screenImage = nil
+    }
+
+    private func displayRecord(_ record: DeviceRecord) {
+        clearFrame()
+        adopt(record)
+        status = record.lastError ?? "\(record.name) is \(record.state.rawValue)."
+        switch record.state {
+        case .running, .quarantined:
+            if record.state == .quarantined { show("Automation unavailable. Retry in Devices.") }
+            else { status = "Connecting to \(record.name)…" }
+            startFrames()
+        case .stopped:
+            status = "\(record.name) is stopped. Press Start or choose another device."
+        default: break
         }
     }
 
@@ -145,22 +203,14 @@ final class PhoneController: ObservableObject {
 
     private func apply(_ changes: [DeviceChange]) async {
         guard let manager else { return }
-        let remaining = (try? await manager.devices()) ?? []
+        guard let remaining = try? await manager.devices(), !busy else { return }
         switch PhoneFollow.react(to: changes, following: deviceID, remaining: remaining) {
         case .nothing: break
         case .rename(let name): deviceName = name
         case .switchTo(let record):
-            frameTask?.cancel()
-            screenImage = nil
-            adopt(record)
-            if record.state == .running {
-                startFrames()
-            } else {
-                status = "\(record.name) is \(record.state.rawValue)."
-            }
+            displayRecord(record)
         case .noDevice:
-            frameTask?.cancel()
-            frameTask = nil
+            clearFrame()
             deviceID = nil
             screenImage = nil
             deviceName = ""
@@ -170,6 +220,10 @@ final class PhoneController: ObservableObject {
     }
 
     private func adopt(_ record: DeviceRecord) {
+        if deviceID != record.id {
+            orientation = .portrait
+            angle = 0
+        }
         deviceID = record.id
         deviceName = record.name
         model = record.spec.model
@@ -197,19 +251,23 @@ final class PhoneController: ObservableObject {
         guard let manager, let deviceID else { return false }
         let layout = self.layout
         let request = FrameRequest(
-            format: scale == .pixelAccurate ? .png : .jpeg, quality: 0.8, maxWidth: layout.frameMaxWidth)
+            format: scale == .pixelAccurate ? .png : .jpeg, quality: 0.8, maxWidth: isFullScreen ? 0 : layout.frameMaxWidth)
         do {
             let frame = try await manager.frame(deviceID, request: request)
-            guard let image = NSImage(data: frame.data) else { return false }
+            guard !Task.isCancelled, self.deviceID == deviceID else { return false }
+            guard let image = NSImage(data: frame.data) else {
+                throw BackendError.failed("Cannot decode the simulator screen.")
+            }
             screenImage = image
             if frame.width != display.widthPixels || frame.height != display.heightPixels, frame.width > 0 {
                 // The first frame is the truth; the DL-15 size was only a guess.
                 display = Display(widthPixels: frame.width, heightPixels: frame.height, scale: display.scale)
             }
-            if state != .running { state = .running }
             return true
         } catch {
-            status = String(describing: error)
+            guard !Task.isCancelled, self.deviceID == deviceID else { return false }
+            screenImage = nil
+            status = "\(error)\nRetry from Devices."
             return false
         }
     }
@@ -218,13 +276,19 @@ final class PhoneController: ObservableObject {
 
     func touch(_ phase: TouchPhase, at point: PhonePoint, drawn: PhoneSize) {
         let f = TouchMapper.fractions(point: point, drawn: drawn, orientation: orientation)
-        input.continuation.yield(.touch(phase, f.x, f.y))
+        enqueue(.touch(phase, f.x, f.y))
     }
 
-    func key(usage: UInt32, down: Bool) { input.continuation.yield(.key(usage, down)) }
+    func key(usage: UInt32, down: Bool) { enqueue(.key(usage, down)) }
 
-    private func deliver(_ event: InputEvent) async {
-        guard let manager, let deviceID else { return }
+    // An input queued for a previous device must never land on the new screen.
+    private func enqueue(_ event: InputEvent) {
+        guard let deviceID, canInteract else { return }
+        input.continuation.yield((deviceID, event))
+    }
+
+    private func deliver(_ event: InputEvent, to deviceID: UUID) async {
+        guard let manager else { return }
         do {
             switch event {
             case .touch(let phase, let x, let y): try await manager.touch(deviceID, phase: phase, x: x, y: y)
@@ -236,15 +300,44 @@ final class PhoneController: ObservableObject {
         }
     }
 
+    // MARK: Full screen
+
+    /// Present only the screen on the phone's current monitor. The original window
+    /// keeps its position, zoom and pin state while both views share one frame stream.
+    func toggleFullScreen() {
+        if let view = fullScreenView {
+            if view.isInFullScreenMode { view.exitFullScreenMode(options: nil) }
+            noticeTask?.cancel()
+            notice = nil
+            fullScreenView = nil
+            isFullScreen = false
+            phoneWindow?.makeKeyAndOrderFront(nil)
+            return
+        }
+        guard let screen = phoneWindow?.screen ?? NSScreen.main else { return }
+        let view = NSHostingView(rootView: FullScreenPhone(controller: self))
+        view.frame = NSRect(origin: .zero, size: screen.frame.size)
+        let options: NSApplication.PresentationOptions = [.autoHideMenuBar, .autoHideDock]
+        guard view.enterFullScreenMode(screen, withOptions: [
+            .fullScreenModeAllScreens: false,
+            .fullScreenModeApplicationPresentationOptions: options.rawValue,
+        ]) else { return show("Could not enter full screen.") }
+        fullScreenView = view
+        isFullScreen = true
+        view.window?.makeKeyAndOrderFront(nil)
+        show("Press Esc to exit full screen")
+    }
+
     // MARK: Toolbar
 
     func perform(_ control: DeviceControl) {
         switch ControlAction.action(for: control) {
         case .press(let button):
-            input.continuation.yield(.button(button, true))
+            guard let deviceID, canInteract else { return }
+            input.continuation.yield((deviceID, .button(button, true)))
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 60_000_000)
-                self?.input.continuation.yield(.button(button, false))
+                self?.input.continuation.yield((deviceID, .button(button, false)))
             }
         case .rotate(let clockwise): rotate(clockwise: clockwise)
         case .screenshot: Task { await saveScreenshot() }
@@ -273,6 +366,38 @@ final class PhoneController: ObservableObject {
 
     func setScale(_ option: ScaleOption) {
         withAnimation(.easeInOut(duration: 0.2)) { scale = option }
+    }
+
+    func installAndLaunch() async {
+        guard let manager, let id = deviceID, !busy, state == .running else { return }
+        if isFullScreen { toggleFullScreen() }
+        let name = deviceName
+        let picker = NSOpenPanel()
+        picker.title = "Install and Launch App"
+        picker.message = "Choose a trusted iOS Simulator build for \(name). It will replace any installed copy with the same bundle identifier."
+        picker.prompt = "Install and Launch"
+        picker.allowedContentTypes = [.applicationBundle]
+        picker.allowsMultipleSelection = false
+        picker.canChooseDirectories = false
+        picker.canChooseFiles = true
+        picker.treatsFilePackagesAsDirectories = false
+        guard picker.runModal() == .OK, let app = picker.url else { return }
+        guard id == deviceID, !busy, state == .running else {
+            return show("The selected device changed. Choose an app again.")
+        }
+        busy = true
+        defer { busy = false }
+        show("Installing \(app.lastPathComponent)…")
+        do {
+            let identifier = try await manager.installAndLaunchInWindow(app, on: id)
+            show("Launched \(identifier) on \(name)")
+        } catch {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Could not run \(app.lastPathComponent) on \(name)"
+            alert.informativeText = String(describing: error)
+            alert.runModal()
+        }
     }
 
     /// Saves the screen at its full size as a PNG.

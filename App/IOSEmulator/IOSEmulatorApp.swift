@@ -22,6 +22,10 @@ struct IOSEmulatorApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .commands {
+            CommandGroup(after: .newItem) {
+                Button("Install and Launch App…") { Task { await controller.installAndLaunch() } }
+                    .disabled(controller.busy || controller.state != .running)
+            }
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { UpdateNotice.run() }
             }
@@ -30,6 +34,11 @@ struct IOSEmulatorApp: App {
                 OpenDevicesButton()
             }
             CommandMenu("Device") {
+                Button(controller.isFullScreen ? "Exit Full Screen" : "Enter Full Screen") {
+                    controller.toggleFullScreen()
+                }
+                .keyboardShortcut("f", modifiers: [.command, .control])
+                Divider()
                 Button("Rotate Left") { controller.rotate(clockwise: false) }
                     .keyboardShortcut(.leftArrow, modifiers: .command)
                 Button("Rotate Right") { controller.rotate(clockwise: true) }
@@ -50,12 +59,12 @@ struct IOSEmulatorApp: App {
         }
 
         Window("Extended Controls", id: WindowID.extendedControls) {
-            ExtendedControlsView()
+            ExtendedControlsView().environmentObject(controller)
         }
         .defaultSize(width: 720, height: 480)
 
         Window("Devices", id: DeviceManagerWindow.id) {
-            DeviceManagerView()
+            DeviceManagerView().environmentObject(controller)
         }
         .defaultSize(width: 620, height: 420)
     }

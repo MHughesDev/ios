@@ -102,6 +102,17 @@ public struct PhoneLayout: Equatable, Sendable {
     /// The screen in window points.
     public var screenSize: PhoneSize { PhoneSize(width: screenPoints.width * zoom, height: screenPoints.height * zoom) }
 
+    /// The live screen alone, fitted to the current monitor without clipping or stretching.
+    /// Use the simulator pixels, independently of the saved window zoom and Mac backing scale.
+    public func fullScreenSize(in viewport: PhoneSize) -> PhoneSize {
+        let width = Double(orientation.isLandscape ? display.heightPixels : display.widthPixels)
+        let height = Double(orientation.isLandscape ? display.widthPixels : display.heightPixels)
+        guard viewport.width.isFinite, viewport.height.isFinite, viewport.width > 0, viewport.height > 0,
+              width > 0, height > 0 else { return PhoneSize(width: 0, height: 0) }
+        let factor = min(viewport.width / width, viewport.height / height)
+        return PhoneSize(width: width * factor, height: height * factor)
+    }
+
     /// The bezel in window points, turned with the phone.
     public var bezel: PhoneInsets {
         let b = skin.bezel.rotated(quarterTurns: orientation.quarterTurns)

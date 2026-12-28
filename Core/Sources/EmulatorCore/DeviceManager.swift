@@ -120,6 +120,35 @@ public actor DeviceManager {
         }
     }
 
+    /// Open a local device in the desktop window. A record saved as running may have
+    /// survived a reboot. Check SpringBoard and the runner before reusing its session.
+    public func openInWindow(_ id: UUID) async throws -> DeviceRecord {
+        var record = try device(id)
+        guard record.control == nil else {
+            throw DeviceManagementError.notAllowed("Open this device in DeviceLab.")
+        }
+        guard let udid = record.simulatorUDID else {
+            throw DeviceManagementError.notAllowed(record.lastError ?? "Device creation did not finish. Create a new device.")
+        }
+        if record.state == .running {
+            let epoch = epochs[id]
+            let readiness = try await backend.readiness(udid: udid)
+            record = try device(id)
+            // Never undo a stop, reset or newer start while checking readiness.
+            guard epochs[id] == epoch, record.state == .running else { return record }
+            if readiness.isReady { return record }
+            if readiness.isUsable {
+                try quarantine(&record, readiness, event: .quarantine)
+            } else {
+                try apply(.observedStopped, to: &record)
+            }
+        }
+        guard DeviceLifecycle.canApply(.start, to: record.state) else {
+            throw DeviceManagementError.notAllowed("This device is \(record.state.rawValue). Wait for it to finish.")
+        }
+        return try await start(id)
+    }
+
     @discardableResult
     public func start(_ id: UUID) async throws -> DeviceRecord {
         let op = try beginStart(id)
@@ -159,6 +188,15 @@ public actor DeviceManager {
             try? await backend.shutdown(udid: udid)
         }
         return try device(op.id)
+    }
+
+    /// Recheck ownership after a desktop row was selected. The headless API
+    /// uses stop(_:) on devices it owns and does not call this entry point.
+    public func stopInWindow(_ id: UUID) async throws -> DeviceRecord {
+        guard try device(id).control == nil else {
+            throw DeviceManagementError.notAllowed("Stop this device in DeviceLab.")
+        }
+        return try await stop(id)
     }
 
     @discardableResult
@@ -262,11 +300,12 @@ public actor DeviceManager {
     /// Deletes the simulator and the record.
     public func delete(_ id: UUID) async throws {
         var record = try device(id)
+        let needsShutdown = record.state.isAlive
         try apply(.delete, to: &record)
         _ = supersede(id)
         if let udid = record.simulatorUDID {
             do {
-                if record.state.isAlive { try? await backend.shutdown(udid: udid) }
+                if needsShutdown { try? await backend.shutdown(udid: udid) }
                 try await backend.delete(udid: udid)
             } catch BackendError.unknownSimulator {
                 // Already gone: deleting the record is all that is left.
@@ -377,6 +416,44 @@ public actor DeviceManager {
 
     public func multiTouch(_ id: UUID, phase: TouchPhase, points: [PhonePoint]) async throws {
         try await backend.multiTouch(udid: try usableUDID(id), phase: phase, points: points)
+    }
+
+    /// One desktop action for a simulator build selected in the Mac file picker.
+    /// Read metadata only. simctl performs the actual install and checks the binary.
+    public func installAndLaunchInWindow(_ app: URL, on id: UUID) async throws -> String {
+        let target = try device(id)
+        guard target.control == nil, target.state == .running else {
+            throw DeviceManagementError.notAllowed("Start a local simulator before installing an app.")
+        }
+        let udid = try usableUDID(id)
+        let epoch = epochs[id]
+        guard app.isFileURL, app.pathExtension == "app",
+              let data = try? Data(contentsOf: app.appendingPathComponent("Info.plist")),
+              let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any],
+              plist["CFBundlePackageType"] as? String == "APPL",
+              let bundleID = plist["CFBundleIdentifier"] as? String else {
+            throw BackendError.failed("Choose a built iOS Simulator .app with a valid Info.plist.")
+        }
+        try BundleIdentifier.validate(bundleID)
+        let platforms = plist["CFBundleSupportedPlatforms"] as? [String] ?? []
+        let platform = (plist["DTPlatformName"] as? String)?.lowercased()
+        guard platforms.contains("iPhoneSimulator") || (platforms.isEmpty && platform == "iphonesimulator"),
+              platform == nil || platform == "iphonesimulator" else {
+            throw BackendError.failed("Build the app for an iOS Simulator destination in Xcode, then choose that .app.")
+        }
+        try await backend.install(app: app, udid: udid)
+        // A stop, reset or replacement may have happened while simctl was installing.
+        guard !Task.isCancelled, epochs[id] == epoch,
+              let current = try? device(id), current.control == nil,
+              current.simulatorUDID == udid, current.state == .running else {
+            throw BackendError.failed("The device changed during installation. Launch was canceled.")
+        }
+        do {
+            try await backend.launch(bundleID: bundleID, udid: udid)
+        } catch {
+            throw BackendError.failed("Installed \(bundleID), but launch failed. \(error)")
+        }
+        return bundleID
     }
 
     public func install(app: URL, on id: UUID) async throws {

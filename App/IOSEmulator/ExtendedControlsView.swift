@@ -33,6 +33,7 @@ struct ExtendedControlsView: View {
         }
     }
 
+    @EnvironmentObject private var phone: PhoneController
     @StateObject private var model = ExtendedControlsModel()
     @State private var selection: Section? = .location
 
@@ -55,6 +56,13 @@ struct ExtendedControlsView: View {
         .environmentObject(model)
         .frame(minWidth: 760, minHeight: 520)
         .onAppear { model.startWatching() }
+        .task(id: phone.state == .running ? phone.deviceID : nil) {
+            guard phone.state == .running, let id = phone.deviceID else { return }
+            await model.refresh()
+            if !Task.isCancelled, model.targets.contains(where: { $0.id == id }) {
+                model.selected = id
+            }
+        }
         .onDisappear { model.stopWatching() }
     }
 

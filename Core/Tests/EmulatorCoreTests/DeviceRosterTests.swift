@@ -8,6 +8,25 @@ final class DeviceRosterTests: XCTestCase {
         DeviceRecord(name: name, spec: Fixtures.spec, state: state)
     }
 
+    func testSelectedDeviceAndLiveStateChanges() {
+        let a = record("First", state: .running)
+        var b = record("Last")
+        b.simulatorUDID = "B"
+        XCTAssertEqual(PhoneFollow.preferred(in: [a, b], lastID: b.id), b)
+        XCTAssertEqual(PhoneFollow.preferred(in: [a, b], lastID: UUID()), a)
+        XCTAssertEqual(DeviceRow(record: b, runtimeMissing: false).openTitle, "Start")
+        XCTAssertNil(DeviceRow(record: b, runtimeMissing: true).openTitle)
+        b.state = .running
+        let changes: [DeviceChange] = [.stateChanged(id: b.id, state: .running)]
+        XCTAssertEqual(PhoneFollow.react(to: changes, following: b.id, remaining: [a, b]), .switchTo(b))
+        XCTAssertEqual(PhoneFollow.react(to: changes, following: a.id, remaining: [a, b]), .nothing)
+        let row = DeviceRow(record: b, runtimeMissing: false)
+        XCTAssertTrue(row.canStopInWindow)
+        XCTAssertEqual(row.openTitle, "Open")
+        b.state = .quarantined
+        XCTAssertEqual(DeviceRow(record: b, runtimeMissing: false).openTitle, "Retry")
+    }
+
     func testDiffNamesWhatChanged() {
         var a = record("A"), b = record("B"), c = record("C")
         let before = [a, b]

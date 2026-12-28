@@ -56,6 +56,7 @@ struct PhoneStage: View {
                 .frame(width: layout.bodySize.width, height: layout.bodySize.height)
             if interactive {
                 ScreenInput(controller: controller)
+                    .id(controller.deviceID)
                     .frame(width: layout.screenSize.width, height: layout.screenSize.height)
                     .offset(x: layout.screenOrigin.x, y: layout.screenOrigin.y)
             }
@@ -69,6 +70,59 @@ struct PhoneStage: View {
         if controller.demo { return .demo(name: controller.model.name) }
         if let image = controller.screenImage { return .frame(image) }
         return .status(controller.status)
+    }
+}
+
+/// Fullscreen uses the native screen aspect ratio, independent of the phone's
+/// windowed zoom. The input view covers only the rendered pixels, never the bars.
+struct FullScreenPhone: View {
+    @ObservedObject var controller: PhoneController
+    /// An offscreen test frame goes through the same rendering path as a simulator frame.
+    var previewFrame: NSImage? = nil
+
+    var body: some View {
+        GeometryReader { proxy in
+            let viewport = PhoneSize(width: proxy.size.width, height: proxy.size.height)
+            let fitted = controller.layout.fullScreenSize(in: viewport)
+            let landscape = controller.orientation.isLandscape
+            ZStack {
+                Color.black
+                ZStack {
+                    if let image = controller.screenImage ?? previewFrame {
+                        Image(nsImage: image)
+                            .resizable()
+                            .frame(width: landscape ? fitted.height : fitted.width,
+                                   height: landscape ? fitted.width : fitted.height)
+                            .rotationEffect(.degrees(controller.angle))
+                    } else {
+                        Text(controller.status)
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .padding()
+                    }
+                }
+                .frame(width: fitted.width, height: fitted.height)
+                .overlay {
+                    if !controller.demo {
+                        ScreenInput(controller: controller)
+                            .id(controller.deviceID)
+                            .frame(width: fitted.width, height: fitted.height)
+                    }
+                }
+            }
+            .frame(width: viewport.width, height: viewport.height)
+            .overlay(alignment: .bottom) {
+                if let notice = controller.notice {
+                    Text(notice).padding(10)
+                        .foregroundStyle(.white)
+                        .background(.black.opacity(0.8), in: Capsule())
+                        .padding(.bottom, 24)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
+        .background(Color.black.ignoresSafeArea())
+        .onExitCommand { if controller.isFullScreen { controller.toggleFullScreen() } }
     }
 }
 
@@ -87,6 +141,23 @@ struct SideToolbar: View {
                 title: controller.alwaysOnTop ? "Always on top: on" : "Always on top: off",
                 symbol: controller.alwaysOnTop ? "pin.fill" : "pin"
             ) { controller.alwaysOnTop.toggle() }
+            Group {
+                ToolbarButton(title: "Full Screen", symbol: "arrow.up.left.and.arrow.down.right") {
+                    controller.toggleFullScreen()
+                }
+                ToolbarButton(title: "Devices", symbol: "iphone.and.ipad") {
+                    if interactive { openWindow(id: DeviceManagerWindow.id) }
+                }
+                if controller.canInteract, let id = controller.deviceID {
+                    ToolbarButton(title: "Stop", symbol: "stop.fill") { Task { await controller.stop(id) } }
+                } else {
+                    let retry = controller.state == .error
+                    ToolbarButton(title: retry ? "Retry" : "Start", symbol: retry ? "arrow.clockwise" : "play.fill") {
+                        Task { await controller.open(controller.deviceID) }
+                    }
+                    .disabled(controller.busy)
+                }
+            }
             Menu {
                 ForEach(ScaleOption.allCases, id: \.self) { option in
                     Button {
@@ -96,7 +167,7 @@ struct SideToolbar: View {
                     }
                 }
             } label: {
-                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                Image(systemName: "magnifyingglass")
                     .font(.system(size: 14, weight: .medium))
                     .frame(width: 30, height: 30)
             }
@@ -162,6 +233,7 @@ struct FramelessWindow: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard let window else { return }
+            controller?.phoneWindow = window
             window.styleMask.insert(.fullSizeContentView)
             window.titleVisibility = .hidden
             window.titlebarAppearsTransparent = true
