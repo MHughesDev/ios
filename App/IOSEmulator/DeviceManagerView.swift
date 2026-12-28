@@ -224,6 +224,9 @@ private struct NewDeviceSheet: View {
             } else {
                 Text("Xcode is not available, so the models and iOS versions cannot be listed. Install Xcode first.")
             }
+            if let message = controller.message {
+                Text(message).font(.callout).foregroundStyle(.red).textSelection(.enabled)
+            }
             HStack {
                 Button("Get more runtimes…") {
                     dismiss()
@@ -244,6 +247,7 @@ private struct NewDeviceSheet: View {
         .padding(20)
         .frame(width: 420)
         .onAppear {
+            controller.message = nil
             model = model ?? controller.options?.defaultModel
             runtime = runtime ?? controller.options?.defaultRuntime
         }

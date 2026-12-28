@@ -185,6 +185,13 @@ extension DeviceManager {
         let existing = try devices().map(\.name)
         let given = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let chosen = try given.isEmpty ? options.defaultName(for: model, existing: existing) : DeviceNaming.validate(given)
-        return try await create(name: chosen, spec: spec)
+        let record = try await create(name: chosen, spec: spec)
+        // Headless clients need a failed creation as a state event. The desktop
+        // should show the failure and let Retry create a real simulator.
+        if record.state == .error {
+            if record.simulatorUDID == nil { try await delete(record.id) }
+            throw BackendError.failed(record.lastError ?? "Could not create \(chosen).")
+        }
+        return record
     }
 }

@@ -135,53 +135,57 @@ struct SideToolbar: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            ToolbarButton(title: "Close", symbol: "xmark") { NSApp.terminate(nil) }
-            ToolbarButton(title: "Minimize", symbol: "minus") { NSApp.keyWindow?.miniaturize(nil) }
-            ToolbarButton(
+            toolbarButton(title: "Close", symbol: "xmark") { NSApp.terminate(nil) }
+            toolbarButton(title: "Minimize", symbol: "minus") { NSApp.keyWindow?.miniaturize(nil) }
+            toolbarButton(
                 title: controller.alwaysOnTop ? "Always on top: on" : "Always on top: off",
                 symbol: controller.alwaysOnTop ? "pin.fill" : "pin"
             ) { controller.alwaysOnTop.toggle() }
             Group {
-                ToolbarButton(title: "Full Screen", symbol: "arrow.up.left.and.arrow.down.right") {
+                toolbarButton(title: "Full Screen", symbol: "arrow.up.left.and.arrow.down.right") {
                     controller.toggleFullScreen()
                 }
-                ToolbarButton(title: "Devices", symbol: "iphone.and.ipad") {
+                toolbarButton(title: "Devices", symbol: "iphone.and.ipad") {
                     if interactive { openWindow(id: DeviceManagerWindow.id) }
                 }
-                if controller.canInteract, let id = controller.deviceID {
-                    ToolbarButton(title: "Stop", symbol: "stop.fill") { Task { await controller.stop(id) } }
+                if controller.canInteract {
+                    toolbarButton(title: "Stop", symbol: "stop.fill") {
+                        if let id = controller.deviceID { Task { await controller.stop(id) } }
+                    }
                 } else {
                     let retry = controller.state == .error
-                    ToolbarButton(title: retry ? "Retry" : "Start", symbol: retry ? "arrow.clockwise" : "play.fill") {
+                    toolbarButton(title: retry ? "Retry" : "Start", symbol: retry ? "arrow.clockwise" : "play.fill") {
                         Task { await controller.open(controller.deviceID) }
                     }
                     .disabled(controller.busy)
                 }
             }
-            Menu {
-                ForEach(ScaleOption.allCases, id: \.self) { option in
-                    Button {
-                        controller.setScale(option)
-                    } label: {
-                        if controller.scale == option { Label(option.rawValue, systemImage: "checkmark") } else { Text(option.rawValue) }
+            if interactive {
+                Menu {
+                    ForEach(ScaleOption.allCases, id: \.self) { option in
+                        Button {
+                            controller.setScale(option)
+                        } label: {
+                            if controller.scale == option { Label(option.rawValue, systemImage: "checkmark") } else { Text(option.rawValue) }
+                        }
                     }
+                } label: {
+                    icon("magnifyingglass")
                 }
-            } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 14, weight: .medium))
-                    .frame(width: 30, height: 30)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Scale: \(controller.scale.rawValue)")
+                .accessibilityLabel("Scale")
+            } else {
+                icon("magnifyingglass")
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Scale: \(controller.scale.rawValue)")
-            .accessibilityLabel("Scale")
             Divider().frame(width: 24).padding(.vertical, 4)
             ForEach(DeviceControl.allCases, id: \.self) { control in
-                ToolbarButton(title: control.title, symbol: control.symbol) { controller.perform(control) }
+                toolbarButton(title: control.title, symbol: control.symbol) { controller.perform(control) }
             }
             Divider().frame(width: 24).padding(.vertical, 4)
-            ToolbarButton(title: "Extended Controls", symbol: "ellipsis") {
+            toolbarButton(title: "Extended Controls", symbol: "ellipsis") {
                 if interactive { openWindow(id: WindowID.extendedControls) }
             }
         }
@@ -190,23 +194,26 @@ struct SideToolbar: View {
         .background(Color(nsColor: .windowBackgroundColor).opacity(0.92), in: Capsule())
         .shadow(color: .black.opacity(0.25), radius: 8, y: 3)
     }
-}
 
-private struct ToolbarButton: View {
-    let title: String
-    let symbol: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 14, weight: .medium))
-                .frame(width: 30, height: 30)
-                .contentShape(Rectangle())
+    // ImageRenderer cannot draw native AppKit controls. Use the very same SF Symbol
+    // labels and hit-area dimensions in the offscreen capture, without the wrappers.
+    @ViewBuilder
+    private func toolbarButton(title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        if interactive {
+            Button(action: action) { icon(symbol) }
+                .buttonStyle(.borderless)
+                .help(title)
+                .accessibilityLabel(title)
+        } else {
+            icon(symbol)
         }
-        .buttonStyle(.borderless)
-        .help(title)
-        .accessibilityLabel(title)
+    }
+
+    private func icon(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 14, weight: .medium))
+            .frame(width: 30, height: 30)
+            .contentShape(Rectangle())
     }
 }
 

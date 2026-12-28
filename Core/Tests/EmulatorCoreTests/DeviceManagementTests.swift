@@ -68,6 +68,41 @@ final class DeviceManagementTests: XCTestCase {
         XCTAssertEqual(RuntimeHelp.steps.count, 4)
     }
 
+    func testDesktopCreateFailureAllowsRetryInThePrivateSet() async throws {
+        let fake = try FakeXcrun()
+        let paths = EmulatorPaths(dataDirectory: try Fixtures.temporaryDirectory())
+        let manager = DeviceManager(
+            store: DeviceStore(directory: paths.devices),
+            backend: RealSimulatorBackend(paths: paths, xcrun: fake.executable))
+        let options = try await manager.newDeviceOptions()
+        let model = try XCTUnwrap(options.defaultModel)
+        let runtime = try XCTUnwrap(options.defaultRuntime)
+        try fake.set("fail_create", "Invalid runtime: unavailable")
+        do {
+            _ = try await manager.create(model: model, runtime: runtime, name: nil)
+            XCTFail("The sheet must stay open when simctl create fails.")
+        } catch let error as BackendError {
+            XCTAssertTrue(error.description.contains("Invalid runtime"))
+        }
+        let remaining = try await manager.devices()
+        XCTAssertTrue(remaining.isEmpty)
+        XCTAssertFalse(fake.simctlCommands.contains("delete"))
+        try fake.set("fail_create", "")
+        let created = try await manager.create(model: model, runtime: runtime, name: nil)
+        XCTAssertEqual(created.name, model.name)
+        XCTAssertNotNil(created.simulatorUDID)
+        XCTAssertEqual(fake.setPathsSeen, [paths.deviceSet.path])
+    }
+
+    func testResumeSkipsFailedCreationButAllowsFailedBoot() {
+        var failed = DeviceRecord(name: "Failed", spec: Fixtures.spec, state: .error)
+        let other = DeviceRecord(name: "Other", spec: Fixtures.spec, state: .stopped, simulatorUDID: "B")
+        XCTAssertNil(PhoneFollow.preferred(in: [failed]))
+        XCTAssertEqual(PhoneFollow.preferred(in: [failed, other], lastID: failed.id), other)
+        failed.simulatorUDID = "A"
+        XCTAssertEqual(PhoneFollow.preferred(in: [failed, other], lastID: failed.id), failed)
+    }
+
     func testCreateFromTheSheetNamesAndRefusesWhatIsNotInstalled() async throws {
         let (manager, _) = try makeManager()
         let options = try await manager.newDeviceOptions()
