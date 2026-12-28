@@ -38,22 +38,27 @@ final class Framebuffer: @unchecked Sendable {
                 }
             }
         }
-        throw BackendError.failed("the simulator has no display surface yet (is it booted?)")
+        // A headless, booted simulator may have a working screen before the private
+        // IOSurface appears. Let RealSimulatorBackend take a public simctl screenshot
+        // for this frame. The next request will try the private surface again.
+        throw BackendError.unavailable("the simulator has no display surface yet")
     }
 
     func capture(_ request: FrameRequest) throws -> Frame {
         lock.lock()
         defer { lock.unlock() }
         let s = try surface()
-        IOSurfaceLock(s, .readOnly, nil)
+        guard IOSurfaceLock(s, .readOnly, nil) == 0 else {
+            throw BackendError.unavailable("could not lock the simulator display")
+        }
         defer { IOSurfaceUnlock(s, .readOnly, nil) }
         let image = CIImage(ioSurface: s)
         guard let cg = context.createCGImage(image, from: image.extent) else {
-            throw BackendError.failed("could not read the simulator display")
+            throw BackendError.unavailable("could not read the simulator display")
         }
         let out = Framebuffer.downscaled(cg, maxWidth: request.maxWidth)
         guard let data = Framebuffer.encode(out, format: request.format, quality: request.quality) else {
-            throw BackendError.failed("could not encode the frame")
+            throw BackendError.unavailable("could not encode the frame")
         }
         return Frame(data: data, format: request.format, width: cg.width, height: cg.height)
     }
