@@ -98,6 +98,11 @@ vendored in `Core/conformance/` (pinned SHA, `Core/scripts/fetch-conformance.sh`
 Devices are kept in `~/Library/Application Support/iOS Emulator/Devices`, one JSON file each
 (`IOS_EMULATOR_HOME` overrides the base directory).
 
+Only one headless process can use each data directory at a time. On restart it stops leftover
+DeviceLab simulators before reporting ready. It preserves standalone devices, guest tokens and
+simulator data. An interrupted creation or deletion appears as an error for explicit recovery.
+If two records share a simulator identifier, inspect the records before restarting the emulator.
+
 ## Extended controls
 
 Like the Android Emulator's: the **Extended Controls** window (Window menu, or the `…` button on the side toolbar,
