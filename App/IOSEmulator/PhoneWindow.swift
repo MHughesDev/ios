@@ -77,6 +77,8 @@ struct PhoneStage: View {
 /// windowed zoom. The input view covers only the rendered pixels, never the bars.
 struct FullScreenPhone: View {
     @ObservedObject var controller: PhoneController
+    /// An offscreen test frame goes through the same rendering path as a simulator frame.
+    var previewFrame: NSImage? = nil
 
     var body: some View {
         GeometryReader { proxy in
@@ -86,7 +88,7 @@ struct FullScreenPhone: View {
             ZStack {
                 Color.black
                 ZStack {
-                    if let image = controller.screenImage {
+                    if let image = controller.screenImage ?? previewFrame {
                         Image(nsImage: image)
                             .resizable()
                             .frame(width: landscape ? fitted.height : fitted.width,
@@ -101,9 +103,11 @@ struct FullScreenPhone: View {
                 }
                 .frame(width: fitted.width, height: fitted.height)
                 .overlay {
-                    ScreenInput(controller: controller)
-                        .id(controller.deviceID)
-                        .frame(width: fitted.width, height: fitted.height)
+                    if !controller.demo {
+                        ScreenInput(controller: controller)
+                            .id(controller.deviceID)
+                            .frame(width: fitted.width, height: fitted.height)
+                    }
                 }
             }
             .frame(width: viewport.width, height: viewport.height)

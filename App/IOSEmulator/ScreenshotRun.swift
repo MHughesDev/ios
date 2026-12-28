@@ -16,6 +16,51 @@ enum ScreenshotRun {
         DeviceModel(identifier: "com.apple.CoreSimulator.SimDeviceType." + name.replacingOccurrences(of: " ", with: "-"), name: name, family: family)
     }
 
+    /// Exercise the actual fullscreen image path in both Debug CI and the packaged
+    /// app. The test pattern has no black pixels, so a blank frame, a stretched
+    /// image or a missing black bar is visible to the check as well as a reviewer.
+    private static func checkFullScreen(_ phone: DeviceModel, into directory: URL) throws {
+        let source = DemoHomeScreen(name: phone.name).frame(width: 393, height: 852)
+        let sourceRenderer = ImageRenderer(content: source)
+        guard let cg = sourceRenderer.cgImage else { throw BackendError.failed("Cannot render the test screen.") }
+        let image = NSImage(cgImage: cg, size: NSSize(width: 393, height: 852))
+        for orientation in [PhoneOrientation.portrait, .landscapeRight] {
+            let controller = PhoneController(preview: phone, orientation: orientation, scale: .percent50)
+            let view = FullScreenPhone(controller: controller, previewFrame: image).frame(width: 960, height: 540)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 1
+            let name = orientation.isLandscape ? "fullscreen-landscape" : "fullscreen-portrait"
+            guard let screen = renderer.cgImage, screen.width == 960, screen.height == 540 else {
+                throw BackendError.failed("\(name) did not render at 960 × 540.")
+            }
+            let bitmap = NSBitmapImageRep(cgImage: screen)
+            guard let png = bitmap.representation(using: .png, properties: [:]) else {
+                throw BackendError.failed("Could not encode \(name).")
+            }
+            try png.write(to: directory.appendingPathComponent(name + ".png"))
+
+            // Derive the expected edges from the test frame, independently of PhoneLayout.
+            let w = orientation.isLandscape ? 960.0 : 540.0 * 393 / 852
+            let h = orientation.isLandscape ? 960.0 * 393 / 852 : 540.0
+            for y in stride(from: 2, to: screen.height, by: 5) {
+                for x in stride(from: 2, to: screen.width, by: 5) {
+                    let dx = abs(Double(x) + 0.5 - 480) - w / 2
+                    let dy = abs(Double(y) + 0.5 - 270) - h / 2
+                    let edge = max(dx, dy)
+                    if abs(edge) < 2 { continue }  // fractional edge pixels may be antialiased
+                    guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                          pixel.alphaComponent > 0.99 else {
+                        throw BackendError.failed("\(name) transparent or unreadable pixel at \(x), \(y).")
+                    }
+                    let intensity = max(pixel.redComponent, pixel.greenComponent, pixel.blueComponent)
+                    guard (edge > 0 ? intensity < 0.02 : intensity > 0.1) else {
+                        throw BackendError.failed("\(name) unexpected screen or margin at \(x), \(y).")
+                    }
+                }
+            }
+        }
+    }
+
     static func runAndExit(into directory: URL) -> Never {
         var failures = 0
         func write<V: View>(_ name: String, _ view: V) {
@@ -65,6 +110,12 @@ enum ScreenshotRun {
         for option in ScaleOption.allCases {
             let slug = option.rawValue.lowercased().replacingOccurrences(of: " ", with: "-").replacingOccurrences(of: "%", with: "")
             write("scale-" + slug, PhoneStage(controller: PhoneController(preview: iphone, scale: option), interactive: false))
+        }
+        do {
+            try checkFullScreen(iphone, into: directory)
+        } catch {
+            FileHandle.standardError.write(Data("Fullscreen check failed: \(error)\n".utf8))
+            failures += 1
         }
         exit(failures == 0 ? 0 : 1)
     }
