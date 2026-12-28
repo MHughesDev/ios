@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      live_simulator:
+        description: "Boot a disposable iPhone and verify a tap on this runner"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -36,8 +41,8 @@ jobs:
       - name: Check the version
         run: scripts/check-version.sh
   app-macos:
-    # The SwiftUI app target (App/IOSEmulator.xcodeproj), with the same Xcode as the runner release. Build only:
-    # CI boots no simulator (the real-Mac check is a person's, see README).
+    # The SwiftUI app target, with the same Xcode as the runner release.
+    # Only the opt-in smoke step below boots a disposable simulator.
     runs-on: macos-15
     timeout-minutes: 30
     env:
@@ -81,6 +86,23 @@ jobs:
           name: phone-window-screenshots
           path: ${{ runner.temp }}/screenshots/*.png
           if-no-files-found: warn
+      - name: Verify a live simulator in a private device set
+        if: >-
+          (github.event_name == 'workflow_dispatch' && inputs.live_simulator) ||
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+          github.head_ref == 'feat/ios-live-simulator-smoke')
+        timeout-minutes: 22
+        run: |
+          status=0
+          python3 scripts/smoke-simulator.py || status=$?
+          if [ "$status" = 77 ]; then
+            echo "::warning::Live simulator check skipped. No compatible runtime was available."
+            echo "Live simulator check **skipped**. No compatible runtime was available." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$status" != 0 ]; then
+            exit "$status"
+          else
+            echo "Live simulator verified. CLI handshake, boot, application install, tap and cleanup passed." >> "$GITHUB_STEP_SUMMARY"
+          fi
   runner-protocol:
     # The iOS UI runner's protocol core (runner/GuestProtocol): Foundation only, so it is tested on Linux.
     runs-on: ubuntu-24.04

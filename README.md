@@ -204,8 +204,21 @@ SpringBoard. `RunnerEndpoint` (port and token) is what `guest_connect` hands to 
 
 The Core tests run `RealSimulatorBackend` through the real process runner against a scripted fake `xcrun`
 (`Core/Tests/EmulatorCoreTests/Fixtures/fake-xcrun`), so they run on Linux. The `app-macos` job additionally runs real
-`simctl` in a temporary private set and loads the private frameworks on the runner's Xcode. Booting a simulator,
-real frames and real taps are checked by a person on a Mac.
+`simctl` in a temporary private set and loads the private frameworks on the runner's Xcode. The live check also exercises boot, frames and input when explicitly selected.
+
+### Opt-in live simulator check
+
+On a Mac with Xcode and an installed iOS runtime, run `python3 scripts/smoke-simulator.py` from the checkout.
+It builds the headless CLI, checks two authenticated connections using DeviceLab's handshake, then boots
+a new private simulator through the same manager as the desktop window. It installs a tiny test app compiled
+locally for the simulator and requires its red screen to turn green after a real input event. It stops and
+deletes the simulator and removes its temporary files. On an unsupported host or with no available iOS
+runtime, the script prints SKIP and exits 77. A failed operation or timeout is a failure.
+
+To also test the automation runner, append `--runner /path/to/unpacked-runner` using a trusted runner build.
+That check starts a second private simulator and requires an authenticated guest reply. It can expose Xcode
+destination discovery problems. It does not move any simulator into the default set. The normal smoke check
+does not exercise the XCUITest runner, the packaged app window or the DeviceLab service.
 
 ## Releases
 
