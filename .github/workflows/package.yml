@@ -4,8 +4,8 @@ name: Package
 # tag or a dispatch, and check.yml calls it on every pull request, so "a dmg is produced and the checksums verify" is
 # shown before a tag. It publishes nothing; the files are the `release-files` artifact.
 #
-# Signing and notarisation are optional. They switch on only when the secrets exist; without them the dmg is ad-hoc
-# signed and the build still passes:
+# Complete signing/notarization credentials enable signed distribution. Development builds remain ad-hoc;
+# production mode requires both credential groups and verifies the resulting disk image:
 #   MACOS_CERTIFICATE (base64 .p12 of a Developer ID Application certificate), MACOS_CERTIFICATE_PASSWORD,
 #   MACOS_SIGN_IDENTITY (e.g. "Developer ID Application: Name (TEAMID)"), and for notarisation APPLE_ID, APPLE_TEAM_ID,
 #   APPLE_APP_PASSWORD (an app-specific password).
@@ -17,6 +17,14 @@ on:
         required: false
         default: ''
         type: string
+      require_apple_notarization:
+        description: Require complete Developer ID and notarization credentials
+        type: boolean
+        default: false
+    outputs:
+      apple_distribution:
+        description: Verified Apple artifact distribution mode
+        value: ${{ jobs.package.outputs.apple_distribution }}
     secrets:
       MACOS_CERTIFICATE: { required: false }
       MACOS_CERTIFICATE_PASSWORD: { required: false }
@@ -30,12 +38,32 @@ jobs:
   package:
     runs-on: macos-15
     timeout-minutes: 60
+    outputs:
+      apple_distribution: ${{ steps.distribution.outputs.mode }}
     env:
       XCODE_VERSION: '16.4'
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - name: Test the Apple distribution verifier
+        run: PYTHONPATH=scripts python3 -m unittest discover -s scripts/tests
+      - name: Validate Apple distribution configuration
+        id: distribution
+        env:
+          REQUIRE_APPLE_NOTARIZATION: ${{ inputs.require_apple_notarization }}
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          args=()
+          if [[ "$REQUIRE_APPLE_NOTARIZATION" == true ]]; then args+=(--require-notarization); fi
+          mode="$(python3 scripts/apple_distribution.py mode "${args[@]}")"
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "Apple distribution mode: $mode"
       - name: Select Xcode
         run: |
           sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app"
@@ -59,18 +87,15 @@ jobs:
           cp "runner/dist/$name.zip" "runner/dist/$name.zip.sha256" dist/
       - name: Import the signing certificate
         id: signing
+        if: steps.distribution.outputs.mode != 'development'
         env:
           MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
           MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
         run: |
-          if [[ -z "$MACOS_CERTIFICATE" || -z "$MACOS_SIGN_IDENTITY" ]]; then
-            echo "No signing secrets: the dmg will be ad-hoc signed and not notarised."
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           keychain="$RUNNER_TEMP/release.keychain-db"
           password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
           security create-keychain -p "$password" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "$password" "$keychain"
@@ -89,7 +114,13 @@ jobs:
         run: |
           scripts/package-dmg.sh --runner "dist/devicelab-ios-runner-${{ steps.version.outputs.runner }}-iphonesimulator.zip"
       - name: Verify the dmg
+        env:
+          APPLE_DISTRIBUTION_MODE: ${{ steps.distribution.outputs.mode }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: scripts/verify-dmg.sh "dist/iOS-Emulator-${{ steps.version.outputs.version }}.dmg" --runner-version "${{ steps.version.outputs.runner }}"
+      - name: Remove the temporary signing keychain
+        if: always() && (steps.distribution.outputs.mode == 'signed' || steps.distribution.outputs.mode == 'notarized')
+        run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
       - name: Write and verify the checksums
         run: |
           scripts/make-checksums.sh dist
