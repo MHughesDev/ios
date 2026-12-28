@@ -27,6 +27,8 @@ public struct ModelProfile: Equatable, Sendable {
                      display: Display(widthPixels: 1488, heightPixels: 2266, scale: 2)),
         ModelProfile(id: "ipad", name: "iPad", kind: "tablet", deviceType: "iPad-Pro-11-inch-M4-8GB",
                      display: Display(widthPixels: 1668, heightPixels: 2420, scale: 2)),
+        ModelProfile(id: "ipad-air-11-m2", name: "iPad Air 11-inch (M2)", kind: "tablet", deviceType: "iPad-Air-11-inch-M2",
+                     display: Display(widthPixels: 1640, heightPixels: 2360, scale: 2)),
         ModelProfile(id: "ipad-pro-13", name: "iPad Pro 13-inch", kind: "tablet", deviceType: "iPad-Pro-13-inch-M4-8GB",
                      display: Display(widthPixels: 2064, heightPixels: 2752, scale: 2)),
     ]
