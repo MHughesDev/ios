@@ -40,18 +40,33 @@ public struct RunnerArtifact: Equatable, Sendable {
 
     public var xctestrun: URL { directory.appendingPathComponent(manifest.xctestrun) }
 
+    // Check the item itself, without following a final symlink. Archive paths
+    // are fixed by runner/scripts/verify-release.py.
+    private static func require(_ type: FileAttributeType, at url: URL) throws {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        guard (attributes?[.type] as? FileAttributeType) == type else {
+            throw RunnerArtifactError.invalid("missing or unexpected item at \(url.path)")
+        }
+    }
+
     /// The `.app` bundles to install into each simulator: the test runner and its host app.
     public func apps() throws -> [URL] {
         let products = directory.appendingPathComponent(Self.productsDirectory, isDirectory: true)
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: products.path)) ?? []
-        let apps = names.filter { $0.hasSuffix(".app") }.sorted().map { products.appendingPathComponent($0, isDirectory: true) }
-        if apps.isEmpty { throw RunnerArtifactError.invalid("\(products.path) holds no .app bundle") }
-        return apps
+        try Self.require(.typeDirectory, at: products)
+        // Never install unrelated apps that happen to be in the products directory.
+        let host = products.appendingPathComponent("RunnerHost.app", isDirectory: true)
+        let runner = products.appendingPathComponent("RunnerUITests-Runner.app", isDirectory: true)
+        let plugins = runner.appendingPathComponent("PlugIns", isDirectory: true)
+        for item in [host, runner, plugins, plugins.appendingPathComponent("RunnerUITests.xctest", isDirectory: true)] {
+            try Self.require(.typeDirectory, at: item)
+        }
+        return [host, runner]
     }
 
     /// Reads and checks one unpacked archive directory.
     public static func load(directory: URL) throws -> RunnerArtifact {
         let manifestURL = directory.appendingPathComponent("manifest.json")
+        try require(.typeRegular, at: manifestURL)
         guard let data = try? Data(contentsOf: manifestURL) else {
             throw RunnerArtifactError.invalid("\(manifestURL.path) is missing")
         }
@@ -65,14 +80,11 @@ public struct RunnerArtifact: Equatable, Sendable {
         guard manifest.protocol == protocolName else {
             throw RunnerArtifactError.invalid("the runner speaks \(manifest.protocol), not \(protocolName)")
         }
-        // The manifest names files inside the archive: refuse a path that leaves it.
-        guard !manifest.xctestrun.contains("/"), !manifest.xctestrun.hasPrefix(".") else {
-            throw RunnerArtifactError.invalid("manifest.json names an .xctestrun outside the archive")
-        }
+        guard manifest.xctestrun == "DeviceLabRunner.xctestrun",
+            manifest.test == "RunnerUITests/DeviceLabRunnerTests/testServe"
+        else { throw RunnerArtifactError.invalid("unexpected test plan or runner test in manifest.json") }
         let artifact = RunnerArtifact(directory: directory, manifest: manifest)
-        guard FileManager.default.fileExists(atPath: artifact.xctestrun.path) else {
-            throw RunnerArtifactError.invalid("\(artifact.xctestrun.path) is missing")
-        }
+        try require(.typeRegular, at: artifact.xctestrun)
         _ = try artifact.apps()
         return artifact
     }
@@ -96,6 +108,10 @@ public struct RunnerArtifact: Equatable, Sendable {
         if let checkout {
             roots.append(checkout.appendingPathComponent("runner/build/stage", isDirectory: true))
         }
+        return candidates(in: roots)
+    }
+
+    private static func candidates(in roots: [URL]) -> [URL] {
         var out: [URL] = []
         for root in roots {
             out.append(root)
@@ -123,23 +139,41 @@ public struct RunnerArtifact: Equatable, Sendable {
     public static func bundleResources(
         mainBundleResources: URL? = Bundle.main.resourceURL, executable: URL? = Bundle.main.executableURL
     ) -> URL? {
-        if let mainBundleResources { return mainBundleResources }
-        guard let executable else { return nil }
+        // Keep an explicitly provided resources directory. A bare headless
+        // executable can receive its own MacOS directory instead of Resources.
+        guard let executable else { return mainBundleResources }
         let macOS = executable.resolvingSymlinksInPath().deletingLastPathComponent()
+        if let mainBundleResources, mainBundleResources.resolvingSymlinksInPath().path != macOS.path {
+            return mainBundleResources
+        }
         let contents = macOS.deletingLastPathComponent()
         guard macOS.lastPathComponent == "MacOS", contents.lastPathComponent == "Contents",
             contents.deletingLastPathComponent().pathExtension == "app"
-        else { return nil }
+        else { return mainBundleResources }
         return contents.appendingPathComponent("Resources", isDirectory: true)
+    }
+
+    /// Verify only the bundled runner, even if a different version is installed locally.
+    public static func bundled(resources: URL? = RunnerArtifact.bundleResources()) throws -> RunnerArtifact {
+        guard let resources else { throw RunnerArtifactError.invalid("no application resources") }
+        let root = resources.appendingPathComponent("Runner", isDirectory: true)
+        try require(.typeDirectory, at: root)
+        return try firstValid(in: candidates(in: [root]).filter {
+            (try? require(.typeDirectory, at: $0)) != nil
+        })
     }
 
     public static func locate(
         environment: [String: String] = ProcessInfo.processInfo.environment,
         paths: EmulatorPaths = .current(),
-        resources: URL? = Bundle.main.resourceURL,
+        resources: URL? = RunnerArtifact.bundleResources(),
         checkout: URL? = nil
     ) throws -> RunnerArtifact {
         let candidates = candidateDirectories(environment: environment, paths: paths, resources: resources, checkout: checkout)
+        return try firstValid(in: candidates)
+    }
+
+    private static func firstValid(in candidates: [URL]) throws -> RunnerArtifact {
         var invalid: [String] = []
         for directory in candidates {
             guard FileManager.default.fileExists(atPath: directory.appendingPathComponent("manifest.json").path) else { continue }

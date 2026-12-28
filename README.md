@@ -84,6 +84,7 @@ The app cannot be built on Linux; CI builds it on a macOS runner.
 ```sh
 ios-emulator --version     # ios-emulator 0.1.0 devicelab-emu/1
 ios-emulator --protocols   # {"name":...,"protocols":["devicelab-emu/1"]}
+ios-emulator --check-bundled-runner   # check the packaged UI runner layout and print its version
 ios-emulator --headless --data-dir D   # serves devicelab-emu/1 on 127.0.0.1; token from DEVICELAB_EMU_TOKEN or --token-file; exits 2 without one
 ```
 

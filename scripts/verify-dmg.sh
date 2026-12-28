@@ -53,6 +53,10 @@ assert d["version"] == sys.argv[1], d
 "$headless" --version | grep -q "devicelab-emu/1"
 
 if [[ -n "$runner_version" ]]; then
+  # Ask the shipped executable to resolve the bundled runner before inspecting
+  # the files independently. A developer's environment cannot supply this runner.
+  embedded_version="$("$headless" --check-bundled-runner)"
+  [[ "$embedded_version" == "$runner_version" ]] || { echo "::error::Headless command found the wrong embedded runner"; exit 1; }
   runner="$app/Contents/Resources/Runner/devicelab-ios-runner-$runner_version-iphonesimulator"
   python3 - "$runner" "$runner_version" <<'PY'
 import json, os, plistlib, sys
