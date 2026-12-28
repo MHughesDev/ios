@@ -43,8 +43,20 @@ final class PhoneWindowTests: XCTestCase {
         XCTAssertEqual(d("iPhone 16"), [1179, 2556, 3])
         XCTAssertEqual(d("iPhone 16 Pro Max"), [1320, 2868, 3])
         XCTAssertEqual(d("iPad mini (A17 Pro)", .pad), [1488, 2266, 2])
-        XCTAssertEqual(d("iPad Air 11-inch (M2)", .pad), [1668, 2420, 2])
+        XCTAssertEqual(d("iPad Air 11-inch (M2)", .pad), [1640, 2360, 2])
+        XCTAssertEqual(d("iPad Pro 11-inch (M4)", .pad), [1668, 2420, 2])
         XCTAssertEqual(d("iPad Pro 13-inch (M4)", .pad), [2064, 2752, 2])
+    }
+
+    func testAirProfileNeedsTheInstalledDeviceTypeAndMatchesTheWindow() throws {
+        let installed = StubSimulatorBackend.defaultCatalog
+        let air = try XCTUnwrap(ProtocolCatalog(installed).model("ipad-air-11-m2"))
+        XCTAssertEqual(air.profile.kind, "tablet")
+        XCTAssertEqual(air.profile.display, DisplayCatalog.display(for: air.deviceModel))
+        XCTAssertEqual(air.profile.display.widthPixels, 1640)
+        XCTAssertEqual(air.profile.display.heightPixels, 2360)
+        let phones = BackendCatalog(models: installed.models.filter { $0.family == .phone }, runtimes: installed.runtimes)
+        XCTAssertNil(ProtocolCatalog(phones).model("ipad-air-11-m2"))
     }
 
     func testBezelRotatesWithThePhone() {

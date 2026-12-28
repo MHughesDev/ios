@@ -215,6 +215,10 @@ public enum DisplayCatalog {
             }
             return Display(widthPixels: 1179, heightPixels: 2556, scale: 3)
         case .pad:
+            if let exact = ModelProfile.all.first(where: { $0.deviceTypeIdentifier == model.identifier }) {
+                return exact.display
+            }
+            if name.contains("ipad air 11-inch") { return Display(widthPixels: 1640, heightPixels: 2360, scale: 2) }
             if name.contains("mini") { return Display(widthPixels: 1488, heightPixels: 2266, scale: 2) }
             if name.contains("13-inch") || name.contains("12.9-inch") {
                 return Display(widthPixels: 2064, heightPixels: 2752, scale: 2)
