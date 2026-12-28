@@ -44,12 +44,24 @@ public enum PhoneFollowAction: Equatable, Sendable {
 }
 
 public enum PhoneFollow {
+    /// Resume the last window device if possible. DeviceLab owns its own devices.
+    public static func preferred(in records: [DeviceRecord], lastID: UUID? = nil) -> DeviceRecord? {
+        let local = records.filter { $0.control == nil }
+        return local.first { $0.id == lastID } ?? local.first { $0.state == .running } ?? local.first
+    }
+
     /// `remaining` is the store after the changes. A delete wins over a rename in the same batch.
     public static func react(to changes: [DeviceChange], following id: UUID?, remaining: [DeviceRecord]) -> PhoneFollowAction {
         guard let id else { return .nothing }
         if changes.contains(.removed(id: id)) {
-            let next = remaining.first { $0.state == .running } ?? remaining.first
+            let next = preferred(in: remaining)
             return next.map(PhoneFollowAction.switchTo) ?? .noDevice
+        }
+        if changes.contains(where: {
+            if case let .stateChanged(changedID, _) = $0 { return changedID == id }
+            return false
+        }), let latest = remaining.first(where: { $0.id == id }) {
+            return .switchTo(latest)
         }
         for change in changes.reversed() {
             if case let .renamed(renamedID, name) = change, renamedID == id { return .rename(name) }

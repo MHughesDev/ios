@@ -17,6 +17,8 @@ struct OpenDevicesButton: View {
 
 /// The device manager: the list, and New, Rename, Duplicate, Erase and Delete.
 struct DeviceManagerView: View {
+    @EnvironmentObject private var phone: PhoneController
+    @Environment(\.openWindow) private var openWindow
     @StateObject private var controller = DeviceManagerController()
     @State private var showingNew = false
     @State private var showingRuntimeHelp = false
@@ -92,6 +94,7 @@ struct DeviceManagerView: View {
             Button("Get more runtimes…") { showingRuntimeHelp = true }
         }
         .padding(8)
+        .disabled(controller.busy || phone.busy)
     }
 
     @ViewBuilder
@@ -109,7 +112,21 @@ struct DeviceManagerView: View {
         } else {
             List(controller.rows) { row in
                 DeviceRowView(
-                    row: row, busy: controller.busy,
+                    row: row, busy: controller.busy || phone.busy,
+                    current: row.id == phone.deviceID,
+                    onOpen: {
+                        openWindow(id: WindowID.phone)
+                        Task {
+                            await phone.open(row.id)
+                            await controller.refresh()
+                        }
+                    },
+                    onStop: {
+                        Task {
+                            await phone.stop(row.id)
+                            await controller.refresh()
+                        }
+                    },
                     onRename: { renaming = row },
                     onDuplicate: { Task { await controller.duplicate(row) } },
                     onErase: { pending = PendingAction(row: row, action: .erase) },
@@ -122,6 +139,9 @@ struct DeviceManagerView: View {
 private struct DeviceRowView: View {
     let row: DeviceRow
     let busy: Bool
+    let current: Bool
+    let onOpen: () -> Void
+    let onStop: () -> Void
     let onRename: () -> Void
     let onDuplicate: () -> Void
     let onErase: () -> Void
@@ -135,9 +155,23 @@ private struct DeviceRowView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.record.name).font(.headline)
                 Text(row.subtitle).font(.subheadline).foregroundStyle(.secondary)
-                Text(row.statusText).font(.caption).foregroundStyle(row.runtimeMissing ? Color.orange : Color.secondary)
+                Text(row.statusText + (current ? " · In window" : ""))
+                    .font(.caption).foregroundStyle(row.runtimeMissing ? Color.orange : Color.secondary)
+                if let error = row.record.lastError {
+                    Text(error).font(.caption).foregroundStyle(.orange).lineLimit(2).help(error)
+                }
             }
             Spacer()
+            if let title = row.openTitle {
+                Button(title, action: onOpen)
+                    .buttonStyle(.bordered)
+                    .disabled(busy)
+            }
+            if row.canStopInWindow {
+                Button("Stop", action: onStop)
+                    .buttonStyle(.bordered)
+                    .disabled(busy)
+            }
             Menu {
                 action("Rename…", .rename, onRename)
                 action("Duplicate", .duplicate, onDuplicate)

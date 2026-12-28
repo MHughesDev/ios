@@ -8,6 +8,44 @@ final class DeviceManagerTests: XCTestCase {
         return (DeviceManager(store: store, backend: backend), backend)
     }
 
+    func testOpenSwitchAndRecoverAfterHostRestart() async throws {
+        let (manager, backend) = try makeManager()
+        let a = try await manager.create(name: "A", spec: Fixtures.spec)
+        let b = try await manager.create(name: "B", spec: Fixtures.spec)
+        let udid = try XCTUnwrap(a.simulatorUDID)
+        let other = try XCTUnwrap(b.simulatorUDID)
+        _ = try await manager.openInWindow(a.id)
+        _ = try await manager.openInWindow(b.id)
+        _ = try await manager.openInWindow(a.id)
+        let before = await backend.calls
+        XCTAssertEqual(before, [.create(udid), .create(other), .boot(udid), .boot(other)])
+        _ = try await manager.stop(b.id)
+        try await backend.shutdown(udid: udid)  // A still says running on disk.
+        let recovered = try await manager.openInWindow(a.id)
+        XCTAssertEqual(recovered.state, .running)
+        let booted = await backend.booted
+        XCTAssertEqual(booted, [udid])
+    }
+
+    func testRetryFailedBootAndKeepDeviceLabDevicesSeparate() async throws {
+        let (manager, backend) = try makeManager()
+        let phone = try await manager.create(name: "A", spec: Fixtures.spec)
+        await backend.failNext(with: .failed("boot error"))
+        let failed = try await manager.openInWindow(phone.id)
+        XCTAssertEqual(failed.state, .error)
+        XCTAssertEqual(DeviceRow(record: failed, runtimeMissing: false).openTitle, "Retry")
+        let retried = try await manager.openInWindow(phone.id)
+        XCTAssertEqual(retried.state, .running)
+        let control = ControlInfo(deviceID: "lab", imageID: "ios", modelID: "phone", cpus: 2, memoryMB: 1024, diskGB: 8)
+        let lab = try await manager.create(name: "Lab", spec: Fixtures.spec, control: control)
+        XCTAssertNil(DeviceRow(record: lab, runtimeMissing: false).openTitle)
+        XCTAssertNil(PhoneFollow.preferred(in: [lab]))
+        do {
+            _ = try await manager.openInWindow(lab.id)
+            XCTFail("Headless devices should be opened in DeviceLab.")
+        } catch DeviceManagementError.notAllowed(_) {}
+    }
+
     func testLateContinuationsDoNotTouchRestartedSimulator() async throws {
         let (manager, backend) = try makeManager()
         let phone = try await manager.create(name: "Phone", spec: Fixtures.spec)

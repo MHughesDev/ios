@@ -75,6 +75,19 @@ public struct DeviceRow: Equatable, Identifiable, Sendable {
     public var id: UUID { record.id }
     public var actions: Set<DeviceAction> { DeviceAction.available(in: record.state) }
 
+    /// The desktop window only controls local devices that have finished creation.
+    public var openTitle: String? {
+        guard record.control == nil, record.simulatorUDID != nil else { return nil }
+        if record.state == .running { return "Open" }
+        guard !runtimeMissing, DeviceLifecycle.canApply(.start, to: record.state) else { return nil }
+        return record.state == .stopped ? "Start" : "Retry"
+    }
+
+    public var canStopInWindow: Bool {
+        guard record.control == nil, record.simulatorUDID != nil else { return false }
+        return DeviceLifecycle.canApply(.stop, to: record.state)
+    }
+
     /// "iPhone 16 · iOS 18.4".
     public var subtitle: String { "\(record.spec.model.name) · \(record.spec.runtime.displayName)" }
 

@@ -55,6 +55,24 @@ final class PhoneWindowTests: XCTestCase {
         XCTAssertEqual(b.rotated(quarterTurns: -1), b.rotated(quarterTurns: 3))
     }
 
+    func testFullScreenFitsWithoutCroppingAndKeepsTouchCoordinates() {
+        let wide = PhoneSize(width: 1920, height: 1080)
+        for scale in ScaleOption.allCases {
+            let portrait = layout("iPhone 16", .portrait, scale).fullScreenSize(in: wide)
+            XCTAssertEqual(portrait.height, 1080, accuracy: 0.001)
+            XCTAssertEqual(portrait.width, 1080 * 1179.0 / 2556, accuracy: 0.001)
+            let turned = layout("iPhone 16", .landscapeRight, scale).fullScreenSize(in: wide)
+            XCTAssertEqual(turned.width, 1920, accuracy: 0.001)
+            XCTAssertEqual(turned.height, 1920 * 1179.0 / 2556, accuracy: 0.001)
+            let point = TouchMapper.fractions(
+                point: PhonePoint(x: turned.width, y: turned.height / 2), drawn: turned, orientation: .landscapeRight)
+            XCTAssertEqual(point, PhonePoint(x: 0.5, y: 0))
+        }
+        let zero = PhoneSize(width: 0, height: 0)
+        XCTAssertEqual(layout("iPad mini", family: .pad).fullScreenSize(in: zero), zero)
+        XCTAssertEqual(layout("iPhone 16").fullScreenSize(in: PhoneSize(width: .infinity, height: 100)), zero)
+    }
+
     // MARK: Layout snapshots (golden text)
 
     func testSnapshotIPhone16At100() {

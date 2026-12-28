@@ -13,13 +13,20 @@ device manager. It drives Apple's iOS Simulator headless through CoreSimulator a
 
 **Releases (IOS-E7): a tagged build is a dmg with the app and the headless command; see [Releases](#releases).**
 
-**Status: the phone window works against the core (IOS-E4); nobody has run it on a Mac yet.** The window is a frameless
-phone you can drag, with per-model skins, a live screen from `DeviceManager.frame`, 50/75/100% and pixel-accurate
-scales, an animated rotation, the side toolbar and mouse, trackpad and keyboard input. CI builds the app on macOS and
-renders the window offscreen to PNGs (the `phone-window-screenshots` artifact). The device manager (IOS-E6, Window > Devices…) lists, creates,
-renames, duplicates, erases and deletes devices, and explains how to get more iOS runtimes from Xcode. Extended
-Controls (IOS-E5) is still a placeholder. The work ahead is DeviceLab's
-[Apple emulators plan](https://github.com/MHughesDev/device_lab/blob/master/docs/roadmap/apple-emulators-plan.md).
+**Status: desktop app with an unverified live simulator path.** CI builds the app and renders sample screens.
+Test a packaged build on a Mac with Xcode before relying on the live screen, input or automation.
+
+## Using the desktop app
+
+1. Open the app after installing a simulator runtime in Xcode. On first use it creates a default phone.
+2. Choose **Window → Devices** or use the devices button. Create an iPhone or iPad and choose **Start** to open it.
+   **Open** switches to a running simulator. The previous device keeps running until you choose **Stop**.
+   The app remembers the last device you opened. DeviceLab manages its own devices separately.
+3. Use **Retry** after a failed boot or an automation error. If a runtime is missing, choose **Get more runtimes**,
+   install it in Xcode and refresh Devices. A simulator without its automation runner can still show a live screen.
+4. Drag the bezel to move the phone. Choose **Device → Enter Full Screen** (Control-Command-F) or the diagonal arrows
+   for a centered screen with black margins. Press Escape to return to the original window and scale.
+5. In **Window → Extended Controls**, confirm the target device before changing a setting. See the control limits below.
 
 ## The phone window
 
@@ -30,7 +37,7 @@ Controls (IOS-E5) is still a placeholder. The work ahead is DeviceLab's
 | Screen | `DeviceManager.frame` polled at about 20 frames a second (`FramePacer`, backing off while the device boots), asked at the window's pixel width, drawn unsmoothed when pixel-accurate. |
 | Scale | 50%, 75%, 100% of the device's point size, or pixel-accurate (one simulator pixel on one Mac pixel). |
 | Rotation | The skin and picture turn with an animation and the window resizes. **Backend gap:** the simulator itself stays portrait, because the bridge has no orientation call yet (IOS-E5 or Core); touches are mapped back to the portrait screen. |
-| Toolbar | Rotate, home, lock, volume up and down, screenshot (saves the full-size PNG), scale, always on top, Extended Controls. **Shake** says it is unsupported: the bridge sends no motion events (gap). |
+| Toolbar | Rotate, home, lock, volume up and down, screenshot (saves the full-size PNG), scale, always on top, Extended Controls. Shake uses a private notification and needs a live check. |
 | Input | Mouse to touch (down, move, up as 0 to 1 fractions, clamped), trackpad and wheel scrolling as a one-finger drag with flick momentum, the hardware keyboard to USB HID usages (Command shortcuts stay with the Mac). **Gap:** pinch and two-finger gestures need a multi-touch call the bridge does not have. |
 
 The geometry, scale maths, touch mapping, key map and frame pacing are pure Swift in `Core/Sources/EmulatorCore/Phone`

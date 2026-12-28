@@ -38,7 +38,7 @@ final class DeviceManagerController: ObservableObject {
     /// Reads the devices and what Xcode can make from. Without Xcode the list still shows; only the sheet is empty.
     func refresh() async {
         do {
-            rows = try await manager.rows()
+            rows = try await manager.rows().filter { $0.record.control == nil }
         } catch {
             message = String(describing: error)
         }

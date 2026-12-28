@@ -97,6 +97,10 @@ final class InputView: NSView {
     // MARK: Hardware keyboard to HID
 
     override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53, controller?.isFullScreen == true {
+            controller?.toggleFullScreen()
+            return
+        }
         if event.modifierFlags.contains(.command) { return super.keyDown(with: event) }
         guard !event.isARepeat, let usage = HIDKeyMap.usage(forMacKeyCode: event.keyCode) else { return }
         controller?.key(usage: usage, down: true)

@@ -120,6 +120,35 @@ public actor DeviceManager {
         }
     }
 
+    /// Open a local device in the desktop window. A record saved as running may have
+    /// survived a reboot. Check SpringBoard and the runner before reusing its session.
+    public func openInWindow(_ id: UUID) async throws -> DeviceRecord {
+        var record = try device(id)
+        guard record.control == nil else {
+            throw DeviceManagementError.notAllowed("Open this device in DeviceLab.")
+        }
+        guard let udid = record.simulatorUDID else {
+            throw DeviceManagementError.notAllowed(record.lastError ?? "Device creation did not finish. Create a new device.")
+        }
+        if record.state == .running {
+            let epoch = epochs[id]
+            let readiness = try await backend.readiness(udid: udid)
+            record = try device(id)
+            // Never undo a stop, reset or newer start while checking readiness.
+            guard epochs[id] == epoch, record.state == .running else { return record }
+            if readiness.isReady { return record }
+            if readiness.isUsable {
+                try quarantine(&record, readiness, event: .quarantine)
+            } else {
+                try apply(.observedStopped, to: &record)
+            }
+        }
+        guard DeviceLifecycle.canApply(.start, to: record.state) else {
+            throw DeviceManagementError.notAllowed("This device is \(record.state.rawValue). Wait for it to finish.")
+        }
+        return try await start(id)
+    }
+
     @discardableResult
     public func start(_ id: UUID) async throws -> DeviceRecord {
         let op = try beginStart(id)

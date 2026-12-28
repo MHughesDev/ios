@@ -37,8 +37,7 @@ final class ExtendedControlsModel: ObservableObject {
         if let manager {
             self.manager = manager
         } else {
-            let paths = EmulatorPaths.current()
-            self.manager = DeviceManager(store: DeviceStore(directory: paths.devices), backend: RealSimulatorBackend(paths: paths))
+            self.manager = SharedDevices.manager
         }
     }
 
@@ -61,7 +60,7 @@ final class ExtendedControlsModel: ObservableObject {
     }
 
     func refresh() async {
-        let records = ((try? await manager.devices()) ?? []).filter { $0.state == .running }
+        let records = ((try? await manager.devices()) ?? []).filter { $0.control == nil && $0.state == .running }
         targets = records.map {
             Target(
                 id: $0.id, name: $0.name, model: $0.spec.model.name,
