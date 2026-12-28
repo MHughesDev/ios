@@ -122,8 +122,12 @@ struct DemoHomeScreen: View {
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
-            let unit = min(w, h)
-            let columns = 4
+            // A four-row phone grid leaves no space for the dock on a shorter,
+            // wider iPad. Use its extra width for a fifth column instead.
+            let tablet = h > w && h < w * 1.65
+            let unit = tablet ? min(w * 0.85, h / 1.6) : min(w, h)
+            let columns = tablet ? 5 : 4
+            let rows = tablet ? 3 : (h > w ? 4 : 2)
             let tile = unit * 0.17
             ZStack {
                 LinearGradient(colors: [Color(red: 0.16, green: 0.30, blue: 0.62), Color(red: 0.55, green: 0.32, blue: 0.70)],
@@ -132,7 +136,7 @@ struct DemoHomeScreen: View {
                     Text("9:41").font(.system(size: unit * 0.16, weight: .light, design: .rounded))
                     Text(name).font(.system(size: unit * 0.04, weight: .medium))
                     Spacer().frame(height: unit * 0.02)
-                    ForEach(0..<(h > w ? 4 : 2), id: \.self) { row in
+                    ForEach(0..<rows, id: \.self) { row in
                         HStack(spacing: unit * 0.06) {
                             ForEach(0..<columns, id: \.self) { col in
                                 RoundedRectangle(cornerRadius: tile * 0.23, style: .continuous)
@@ -144,7 +148,7 @@ struct DemoHomeScreen: View {
                     Spacer()
                     RoundedRectangle(cornerRadius: unit * 0.07, style: .continuous)
                         .fill(.white.opacity(0.25))
-                        .frame(width: unit * 0.9, height: tile * 1.2)
+                        .frame(width: (tablet ? w : unit) * 0.9, height: tile * 1.2)
                         .padding(.bottom, unit * 0.04)
                 }
                 .foregroundStyle(.white)
