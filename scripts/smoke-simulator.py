@@ -48,8 +48,11 @@ def verify_guest(bridge, token, version):
     if bridge.get("transport") != "http" or bridge.get("host") != "127.0.0.1":
         raise RuntimeError("Expected a loopback HTTP guest bridge")
 
-    def request(method, params, bearer=token):
-        http_client = http.client.HTTPConnection("127.0.0.1", bridge["port"], timeout=30)
+    class BridgeUnavailable(RuntimeError):
+        pass
+
+    def request(method, params, bearer=token, timeout=30):
+        http_client = http.client.HTTPConnection("127.0.0.1", bridge["port"], timeout=timeout)
         headers = {"Content-Type": "application/json"}
         if bearer is not None:
             headers["Authorization"] = "Bearer " + bearer
@@ -66,12 +69,29 @@ def verify_guest(bridge, token, version):
                     or "error" in data or not isinstance(data.get("result"), dict)):
                 raise RuntimeError(f"Guest {method} failed")
             return data["result"]
+        except (ConnectionError, TimeoutError):
+            raise BridgeUnavailable(f"Guest {method} unavailable over the private bridge") from None
         except (OSError, http.client.HTTPException, ValueError):
             raise RuntimeError(f"Guest {method} unavailable over the private bridge") from None
         finally:
             http_client.close()
 
-    request("health", {}, bearer=None)
+    # The bridge closes fresh connections while XCTest starts. Wait for the first
+    # HTTP response. A status other than 401 fails immediately, even on cold boot.
+    deadline = time.monotonic() + 120
+    waiting = False
+    while True:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError("No guest HTTP response through the private bridge within 120 seconds")
+        try:
+            request("health", {}, bearer=None, timeout=min(remaining, 5))
+            break
+        except BridgeUnavailable:
+            if not waiting:
+                print("Waiting for the private XCTest runner to accept HTTP connections.", flush=True)
+                waiting = True
+            time.sleep(max(0, min(2, deadline - time.monotonic())))
     request("health", {}, bearer=secrets.token_urlsafe(24))
     hello = request("hello", {"protocol": GUEST})
     guest, system, methods = hello.get("guest"), hello.get("os"), hello.get("capabilities")
@@ -85,10 +105,18 @@ def verify_guest(bridge, token, version):
         raise RuntimeError("Guest health check failed")
 
 
-def runner_lifecycle(call, catalog, version):
+def runner_lifecycle(call, catalog, version, sdk=None):
     device = {"device": "runner-smoke"}
     token = secrets.token_urlsafe(32)
-    image = next(x["id"] for x in catalog["images"] if x.get("ready"))
+    ready = [x for x in catalog["images"] if x.get("ready")]
+    if not ready:
+        raise RuntimeError("No ready iOS simulator image")
+    match = next((x for x in ready if sdk and x["os"].get("version") == sdk), None)
+    if match:
+        print("Using the installed iOS runtime matching the runner SDK.", flush=True)
+    else:
+        print("No matching runner SDK runtime. Falling back to the first ready iOS image.", flush=True)
+    image = (match or ready[0])["id"]
     model = next(x["id"] for x in catalog["models"] if x["kind"] == "phone")
     spec = {"model": model, "image": image, "cpus": 2, "memory_mb": 2048, "disk_gb": 16}
 
@@ -125,7 +153,7 @@ def runner_lifecycle(call, catalog, version):
     print("LIVE_SIMULATOR_RUNNER_OK", flush=True)
 
 
-def exchange(port, token, version=None):
+def exchange(port, token, version=None, sdk=None):
     # DeviceLab's line protocol interleaves lifecycle events and replies.
     with socket.create_connection(("127.0.0.1", port), timeout=45) as conn, conn.makefile("rb") as lines:
         counter = 0
@@ -155,7 +183,7 @@ def exchange(port, token, version=None):
         if call("list").get("devices") != []:
             raise RuntimeError("Expected an empty private device list")
         if version is not None:
-            runner_lifecycle(call, catalog, version)
+            runner_lifecycle(call, catalog, version, sdk)
 
 
 def diagnose_runner(data):
@@ -183,10 +211,11 @@ def diagnose_runner(data):
 def check_cli(command, data, runner=None):
     token = secrets.token_urlsafe(32)
     env = dict(os.environ, DEVICELAB_EMU_TOKEN=token)
-    version = None
+    version = sdk = None
     if runner:
         env["IOS_EMULATOR_RUNNER"] = str(runner)
-        version = json.loads((runner / "manifest.json").read_text())["version"]
+        manifest = json.loads((runner / "manifest.json").read_text())
+        version, sdk = manifest["version"], manifest.get("sdk")
         if not isinstance(version, str) or not version:
             raise ValueError("Missing runner version")
     proc = subprocess.Popen(
@@ -199,7 +228,7 @@ def check_cli(command, data, runner=None):
         ready = json.loads(proc.stdout.readline(4096))
         if ready.get("host") != "127.0.0.1" or ready.get("protocol") != PROTOCOL:
             raise RuntimeError("Bad ready line")
-        exchange(ready["port"], token, version)
+        exchange(ready["port"], token, version, sdk)
         exchange(ready["port"], token)
     except Exception:
         if runner:
