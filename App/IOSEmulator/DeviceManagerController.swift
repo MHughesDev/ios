@@ -101,7 +101,9 @@ final class DeviceManagerController: ObservableObject {
 /// own, and the phone window never learned of either).
 enum SharedDevices {
     static let store = DeviceStore.userDefault()
-    static let manager = DeviceManager(store: store, backend: SimulatorBridge.makeBackend())
+    // Interactive controls use simctl, frames and HID directly. Only DeviceLab's
+    // headless launcher needs XCUITest, which may not see a private device set.
+    static let manager = DeviceManager(store: store, backend: RealSimulatorBackend(io: SimulatorBridge.makeProvider()))
     static let observer: DeviceStoreObserver = {
         let watcher = DeviceStoreObserver(store: store)
         Task { await watcher.start() }

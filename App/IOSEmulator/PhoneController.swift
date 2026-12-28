@@ -158,7 +158,7 @@ final class PhoneController: ObservableObject {
             status = "Stopping \(deviceName)…"
         }
         do {
-            let record = try await manager.stop(id)
+            let record = try await manager.stopInWindow(id)
             if deviceID == id { displayRecord(record) }
             else if let error = record.lastError { show(error) }
         } catch {
@@ -306,7 +306,9 @@ final class PhoneController: ObservableObject {
     /// keeps its position, zoom and pin state while both views share one frame stream.
     func toggleFullScreen() {
         if let view = fullScreenView {
-            view.exitFullScreenMode(options: nil)
+            if view.isInFullScreenMode { view.exitFullScreenMode(options: nil) }
+            noticeTask?.cancel()
+            notice = nil
             fullScreenView = nil
             isFullScreen = false
             phoneWindow?.makeKeyAndOrderFront(nil)
@@ -322,6 +324,7 @@ final class PhoneController: ObservableObject {
         ]) else { return show("Could not enter full screen.") }
         fullScreenView = view
         isFullScreen = true
+        view.window?.makeKeyAndOrderFront(nil)
         show("Press Esc to exit full screen")
     }
 
@@ -363,6 +366,38 @@ final class PhoneController: ObservableObject {
 
     func setScale(_ option: ScaleOption) {
         withAnimation(.easeInOut(duration: 0.2)) { scale = option }
+    }
+
+    func installAndLaunch() async {
+        guard let manager, let id = deviceID, !busy, state == .running else { return }
+        if isFullScreen { toggleFullScreen() }
+        let name = deviceName
+        let picker = NSOpenPanel()
+        picker.title = "Install and Launch App"
+        picker.message = "Choose a trusted iOS Simulator build for \(name). It will replace any installed copy with the same bundle identifier."
+        picker.prompt = "Install and Launch"
+        picker.allowedContentTypes = [.applicationBundle]
+        picker.allowsMultipleSelection = false
+        picker.canChooseDirectories = false
+        picker.canChooseFiles = true
+        picker.treatsFilePackagesAsDirectories = false
+        guard picker.runModal() == .OK, let app = picker.url else { return }
+        guard id == deviceID, !busy, state == .running else {
+            return show("The selected device changed. Choose an app again.")
+        }
+        busy = true
+        defer { busy = false }
+        show("Installing \(app.lastPathComponent)…")
+        do {
+            let identifier = try await manager.installAndLaunchInWindow(app, on: id)
+            show("Launched \(identifier) on \(name)")
+        } catch {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Could not run \(app.lastPathComponent) on \(name)"
+            alert.informativeText = String(describing: error)
+            alert.runModal()
+        }
     }
 
     /// Saves the screen at its full size as a PNG.

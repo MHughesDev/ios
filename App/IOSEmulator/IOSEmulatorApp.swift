@@ -22,6 +22,10 @@ struct IOSEmulatorApp: App {
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentSize)
         .commands {
+            CommandGroup(after: .newItem) {
+                Button("Install and Launch App…") { Task { await controller.installAndLaunch() } }
+                    .disabled(controller.busy || controller.state != .running)
+            }
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { UpdateNotice.run() }
             }

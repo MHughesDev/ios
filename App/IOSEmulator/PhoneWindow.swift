@@ -103,6 +103,7 @@ struct FullScreenPhone: View {
                 .overlay {
                     ScreenInput(controller: controller)
                         .id(controller.deviceID)
+                        .frame(width: fitted.width, height: fitted.height)
                 }
             }
             .frame(width: viewport.width, height: viewport.height)

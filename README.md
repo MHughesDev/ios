@@ -23,10 +23,18 @@ Test a packaged build on a Mac with Xcode before relying on the live screen, inp
    **Open** switches to a running simulator. The previous device keeps running until you choose **Stop**.
    The app remembers the last device you opened. DeviceLab manages its own devices separately.
 3. Use **Retry** after a failed boot or an automation error. If a runtime is missing, choose **Get more runtimes**,
-   install it in Xcode and refresh Devices. A simulator without its automation runner can still show a live screen.
+   install it in Xcode and refresh Devices. The standalone app uses the simulator directly. Only headless DeviceLab sessions start the XCUITest runner.
 4. Drag the bezel to move the phone. Choose **Device → Enter Full Screen** (Control-Command-F) or the diagonal arrows
    for a centered screen with black margins. Press Escape to return to the original window and scale.
 5. In **Window → Extended Controls**, confirm the target device before changing a setting. See the control limits below.
+
+### Running your own app
+
+Build your project in Xcode with an iOS Simulator destination. Start the desired local device and choose
+**File → Install and Launch App…**. Select the resulting simulator `.app` and confirm the device name in the picker.
+An existing copy with the same bundle identifier may be replaced. Only install trusted apps.
+Device builds, IPA archives, macOS apps and DeviceLab-managed sessions are excluded from this action.
+The simulator makes the final runtime and architecture checks.
 
 ## The phone window
 
@@ -145,7 +153,7 @@ device records the phone window writes), and the last result or error shows at t
 ### Readiness and the lifecycle
 
 `start` boots the device (`simctl boot`, then `simctl bootstatus`, which waits for the boot to finish), starts the UI
-runner if its build is found, and then `DeviceManager` polls `readiness`:
+runner in headless mode if its build is found, and then `DeviceManager` polls `readiness`:
 
 | Stage | What is up | Lifecycle |
 | --- | --- | --- |
@@ -186,7 +194,7 @@ order, in:
 4. a checkout's `runner/build/stage/devicelab-ios-runner-*-iphonesimulator`, which `build-release.sh` leaves behind
    (pass the checkout to `RunnerArtifact.locate(checkout:)`).
 
-The manifest must name `devicelab-guest/1` and a `.xctestrun` inside the directory. On each boot the emulator installs
+The manifest must name `devicelab-guest/1` and a `.xctestrun` inside the directory. On each headless boot the emulator installs
 the runner's `.app` bundles into the device (`simctl install`), writes a private copy of the `.xctestrun` (mode 0600,
 `__TESTROOT__` resolved, a fresh port and a 192-bit token in the test target's `EnvironmentVariables`), and runs
 `xcodebuild test-without-building` against the device. If no build is found the runner is optional: devices are ready at

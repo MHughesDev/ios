@@ -19,12 +19,15 @@ final class DeviceManagerTests: XCTestCase {
         _ = try await manager.openInWindow(a.id)
         let before = await backend.calls
         XCTAssertEqual(before, [.create(udid), .create(other), .boot(udid), .boot(other)])
-        _ = try await manager.stop(b.id)
+        _ = try await manager.stopInWindow(b.id)
         try await backend.shutdown(udid: udid)  // A still says running on disk.
         let recovered = try await manager.openInWindow(a.id)
         XCTAssertEqual(recovered.state, .running)
         let booted = await backend.booted
         XCTAssertEqual(booted, [udid])
+        try await manager.delete(a.id)
+        let after = await backend.calls
+        XCTAssertEqual(Array(after.suffix(2)), [.shutdown(udid), .delete(udid)])
     }
 
     func testRetryFailedBootAndKeepDeviceLabDevicesSeparate() async throws {
@@ -44,6 +47,72 @@ final class DeviceManagerTests: XCTestCase {
             _ = try await manager.openInWindow(lab.id)
             XCTFail("Headless devices should be opened in DeviceLab.")
         } catch DeviceManagementError.notAllowed(_) {}
+        _ = try await manager.start(lab.id)
+        do {
+            _ = try await manager.stopInWindow(lab.id)
+            XCTFail("The desktop window cannot stop DeviceLab devices.")
+        } catch DeviceManagementError.notAllowed(_) {}
+        let untouched = try await manager.device(lab.id)
+        XCTAssertEqual(untouched.state, .running)
+    }
+
+    private func sampleApp(platform: String = "iPhoneSimulator", id: String = "org.example.Test") throws -> URL {
+        let app = try Fixtures.temporaryDirectory().appendingPathComponent("Test.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        let info: [String: Any] = [
+            "CFBundleIdentifier": id, "CFBundlePackageType": "APPL", "CFBundleSupportedPlatforms": [platform],
+        ]
+        let data = try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)
+        try data.write(to: app.appendingPathComponent("Info.plist"))
+        return app
+    }
+
+    func testLocalAppInstallThenLaunchAndFailedInstallDoesNotLaunch() async throws {
+        let (manager, backend) = try makeManager()
+        let phone = try await manager.create(name: "Phone", spec: Fixtures.spec)
+        _ = try await manager.openInWindow(phone.id)
+        let app = try sampleApp()
+        let id = try await manager.installAndLaunchInWindow(app, on: phone.id)
+        XCTAssertEqual(id, "org.example.Test")
+        let calls = await backend.calls
+        XCTAssertEqual(Array(calls.suffix(2)), [.install("Test.app"), .launch(id)])
+        await backend.failNext(with: .failed("install failed"))
+        do {
+            _ = try await manager.installAndLaunchInWindow(app, on: phone.id)
+            XCTFail("Installation failed.")
+        } catch let error as BackendError {
+            XCTAssertEqual(error, .failed("install failed"))
+        }
+        let after = await backend.calls
+        XCTAssertEqual(after, calls)
+    }
+
+    func testWindowInstallRefusesOtherTargetsAndInvalidBuildsBeforeCallingBackend() async throws {
+        let (manager, backend) = try makeManager()
+        let local = try await manager.create(name: "Local", spec: Fixtures.spec)
+        let control = ControlInfo(deviceID: "lab", imageID: "ios", modelID: "phone", cpus: 2, memoryMB: 1024, diskGB: 8)
+        let lab = try await manager.create(name: "Lab", spec: Fixtures.spec, control: control)
+        _ = try await manager.start(lab.id)
+        let valid = try sampleApp()
+        for record in [local, lab] {
+            do {
+                _ = try await manager.installAndLaunchInWindow(valid, on: record.id)
+                XCTFail("Only local running simulators are eligible.")
+            } catch DeviceManagementError.notAllowed(_) {}
+        }
+        _ = try await manager.openInWindow(local.id)
+        let calls = await backend.calls
+        let invalid = try [sampleApp(platform: "iPhoneOS"), sampleApp(platform: "MacOSX"), sampleApp(id: "--bad"),
+                           valid.deletingLastPathComponent().appendingPathComponent("Test.ipa")]
+        for app in invalid {
+            do {
+                _ = try await manager.installAndLaunchInWindow(app, on: local.id)
+                XCTFail("Expected refusal for \(app.path)")
+            } catch is BackendError {}
+        }
+        let after = await backend.calls
+        XCTAssertEqual(after, calls)
+        XCTAssertFalse(calls.contains(.install("Test.app")))
     }
 
     func testLateContinuationsDoNotTouchRestartedSimulator() async throws {

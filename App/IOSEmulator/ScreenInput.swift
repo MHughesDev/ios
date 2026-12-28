@@ -21,6 +21,7 @@ final class InputView: NSView {
     private var drag: ScrollDragSynthesizer?
     private var liftTask: DispatchWorkItem?
     private var modifiers: NSEvent.ModifierFlags = []
+    private var pressedKeys: Set<UInt32> = []
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -103,11 +104,15 @@ final class InputView: NSView {
         }
         if event.modifierFlags.contains(.command) { return super.keyDown(with: event) }
         guard !event.isARepeat, let usage = HIDKeyMap.usage(forMacKeyCode: event.keyCode) else { return }
+        pressedKeys.insert(usage)
         controller?.key(usage: usage, down: true)
     }
 
     override func keyUp(with event: NSEvent) {
-        guard let usage = HIDKeyMap.usage(forMacKeyCode: event.keyCode) else { return }
+        // Escape can restore a different input view before key-up. Only release
+        // keys whose down event was actually delivered by this view.
+        guard let usage = HIDKeyMap.usage(forMacKeyCode: event.keyCode),
+              pressedKeys.remove(usage) != nil else { return }
         controller?.key(usage: usage, down: false)
     }
 
