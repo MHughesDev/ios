@@ -10,7 +10,8 @@ runner_version=""
 if [[ "${1:-}" == --runner-version ]]; then runner_version="$2"; fi
 [[ "$(uname -s)" == Darwin ]] || { echo "verify-dmg.sh needs macOS" >&2; exit 2; }
 
-expected="$("$(cd "$(dirname "$0")" && pwd)/check-version.sh")"
+scripts_dir="$(cd "$(dirname "$0")" && pwd)"
+expected="$("$scripts_dir/check-version.sh")"
 mount="$(mktemp -d)"
 out=""
 cleanup() {
@@ -40,6 +41,15 @@ done
 plist_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
 [[ "$plist_version" == "$expected" ]] || { echo "::error::Info.plist says $plist_version, expected $expected"; exit 1; }
 codesign --verify --strict "$app"
+# Development builds keep the original structural checks. Signed distribution
+# has additional acceptance requirements; never silently downgrade an unknown mode.
+case "${APPLE_DISTRIBUTION_MODE:-development}" in
+  signed|notarized)
+    python3 "$scripts_dir/apple_distribution.py" verify "$dmg" "$app" --mode "$APPLE_DISTRIBUTION_MODE"
+    ;;
+  development) ;;
+  *) echo "Unknown Apple distribution mode" >&2; exit 1 ;;
+esac
 
 line="$("$headless" --protocols)"
 echo "$line"

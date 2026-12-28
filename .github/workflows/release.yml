@@ -6,6 +6,12 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      require_apple_notarization:
+        description: Require Developer ID signing and notarization (does not publish)
+        type: boolean
+        default: false
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -16,6 +22,7 @@ jobs:
     uses: ./.github/workflows/package.yml
     with:
       tag: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+      require_apple_notarization: ${{ inputs.require_apple_notarization == true || vars.REQUIRE_APPLE_NOTARIZATION == 'true' }}
     secrets: inherit
   publish:
     needs: package
@@ -36,6 +43,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
+          APPLE_DISTRIBUTION: ${{ needs.package.outputs.apple_distribution }}
         run: |
           version="${TAG#v}"
           dmg="dist/iOS-Emulator-$version.dmg"
@@ -45,8 +53,13 @@ jobs:
             echo "iOS Emulator $version: a Mac app that runs real iOS in its own window, and \`ios-emulator --headless\` for DeviceLab."
             echo
             echo "Open the dmg and drag **iOS Emulator** to Applications. The headless command is inside the app at"
-            echo "\`iOS Emulator.app/Contents/MacOS/ios-emulator\`. A build without Developer ID signing is ad-hoc signed:"
-            echo "open it with right-click > Open the first time."
+            echo "\`iOS Emulator.app/Contents/MacOS/ios-emulator\`."
+            case "$APPLE_DISTRIBUTION" in
+              notarized) echo "The disk image passed Developer ID signature and stapled notarization checks." ;;
+              signed) echo "The disk image passed Developer ID signature checks but is not notarized." ;;
+              development) echo "This is an ad-hoc signed development build; see the README for opening it." ;;
+              *) echo "Unknown Apple distribution mode" >&2; exit 1 ;;
+            esac
             echo
             echo "sha256 (the \`SHA256SUMS\` asset):"
             echo
