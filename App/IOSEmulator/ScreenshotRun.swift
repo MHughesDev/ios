@@ -80,9 +80,38 @@ enum ScreenshotRun {
         guard darkSamples > 20 else { throw BackendError.failed("Toolbar icons are missing.") }
     }
 
+    // The tablet screen is centered inside equal top and bottom bezels. The
+    // translucent dock must have a visible gap below it and span both sampled
+    // rows. Compare against the local gradient to allow for color conversion.
+    private static func checkTabletDock(_ image: CGImage, screen: PhoneSize, scale: CGFloat) throws {
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        func green(_ x: Int, _ y: Int) throws -> CGFloat {
+            guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else {
+                throw BackendError.failed("Cannot inspect the tablet preview.")
+            }
+            return pixel.greenComponent
+        }
+        // Account for bitmap coordinate systems with either vertical origin.
+        for direction in [-1, 1] {
+            func y(_ inset: Double) -> Int {
+                image.height / 2 + direction * Int((0.5 - inset) * screen.height * Double(scale))
+            }
+            var visible = true
+            for offset in [-0.22, 0.0, 0.22] {
+                let x = image.width / 2 + Int(offset * screen.width * Double(scale))
+                let margin = try green(x, y(0.01))
+                for inset in [0.05, 0.11] {
+                    if try green(x, y(inset)) < margin + 0.1 { visible = false }
+                }
+            }
+            if visible { return }
+        }
+        throw BackendError.failed("The iPad dock is missing or clipped.")
+    }
+
     static func runAndExit(into directory: URL) -> Never {
         var failures = 0
-        func write<V: View>(_ name: String, _ view: V) {
+        func write<V: View>(_ name: String, _ view: V, tabletScreen: PhoneSize? = nil) {
             let padding: CGFloat = 16
             let framed = view
                 .padding(padding)
@@ -102,6 +131,9 @@ enum ScreenshotRun {
                 try png.write(to: directory.appendingPathComponent(name + ".png"))
                 if name.hasPrefix("window-") {
                     try checkToolbar(cg, scale: renderer.scale, padding: padding)
+                }
+                if let tabletScreen {
+                    try checkTabletDock(cg, screen: tabletScreen, scale: renderer.scale)
                 }
             } catch {
                 FileHandle.standardError.write(Data("screenshot \(name) failed: \(error)\n".utf8))
@@ -126,7 +158,9 @@ enum ScreenshotRun {
             ("skin-ipad-air-edge-to-edge", model("iPad Air 11-inch (M2)", .pad)),
         ]
         for (name, m) in skins {
-            write(name, PhoneStage(controller: PhoneController(preview: m, scale: .percent50), interactive: false))
+            let controller = PhoneController(preview: m, scale: .percent50)
+            write(name, PhoneStage(controller: controller, interactive: false),
+                  tabletScreen: m.family == .pad ? controller.layout.screenSize : nil)
         }
 
         // The four scales.

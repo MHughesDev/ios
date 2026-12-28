@@ -14,7 +14,8 @@ final class DeviceLabRunnerTests: XCTestCase {
         super.record(issue)
     }
 
-    func testServe() throws {
+    @MainActor
+    func testServe() async throws {
         continueAfterFailure = true
         executionTimeAllowance = 7 * 24 * 3600  // only applies with -test-timeouts-enabled YES
 
@@ -39,9 +40,12 @@ final class DeviceLabRunnerTests: XCTestCase {
         }
         // DeviceLab may watch the test log for this line; calling hello until it answers works as well.
         print("DEVICELAB_RUNNER_READY port=\(config.port) version=\(version)")
-        // The main thread serves the requests the server queues on it, until DeviceLab ends the run.
+        // Each authenticated RPC dispatches to the main queue. Suspend this
+        // test between checks so XCTest can service that queue, including the
+        // initial hello, without entering a nested synchronous run loop.
+        defer { server.stop() }
         while server.failure == nil {
-            _ = RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 1))
+            try await Task.sleep(nanoseconds: 250_000_000)
         }
         XCTFail("DEVICELAB_RUNNER: \(server.failure ?? "server stopped")")
     }

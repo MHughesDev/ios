@@ -138,10 +138,26 @@ public struct SystemCommandRunner: CommandRunner {
         let outBuffer = Buffer()
         let errBuffer = Buffer()
         let group = DispatchGroup()
+        let readingClipboard = arguments.count >= 4 && arguments.prefix(2).elementsEqual(["simctl", "--set"])
+            && arguments[3] == "pbpaste"
         for (pipe, buffer) in [(out, outBuffer), (err, errBuffer)] {
             group.enter()
             DispatchQueue.global().async {
-                buffer.append(pipe.fileHandleForReading.readDataToEndOfFile())
+                // Drain the entire pipe so a large pasteboard cannot block simctl. Keep one
+                // extra byte to distinguish an oversized read from an exact fit.
+                let handle = pipe.fileHandleForReading
+                if readingClipboard {
+                    var remaining = Clipboard.maxBytes + 1
+                    while true {
+                        let part = handle.readData(ofLength: 64 * 1024)
+                        if part.isEmpty { break }
+                        let kept = min(remaining, part.count)
+                        buffer.append(part.prefix(kept))
+                        remaining -= kept
+                    }
+                } else {
+                    buffer.append(handle.readDataToEndOfFile())
+                }
                 group.leave()
             }
         }
@@ -155,7 +171,18 @@ public struct SystemCommandRunner: CommandRunner {
         killer.cancel()
         group.wait()
         if timedOut.isSet {
-            throw BackendError.failed("\((arguments.first).map { "\($0) " } ?? "")timed out after \(Int(timeout)) s")
+            // Only include the command name. Arguments can contain private paths,
+            // pasted content, notification JSON and URLs.
+            var command = arguments.first ?? "command"
+            if arguments.count > 3, arguments.prefix(2).elementsEqual(["simctl", "--set"]) {
+                command += " " + arguments[3]
+                if arguments[3] == "list", arguments.count == 6,
+                    ["devices", "devicetypes", "runtimes"].contains(arguments[5])
+                {
+                    command += " " + arguments[5]
+                }
+            }
+            throw BackendError.failed("\(command) timed out after \(Int(timeout)) s")
         }
         return CommandResult(exitCode: process.terminationStatus, stdout: outBuffer.data, stderr: errBuffer.data)
     }

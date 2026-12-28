@@ -91,7 +91,11 @@ extension Simctl {
     public func pasteboardText(_ udid: String) async throws -> String? {
         let result = try await run(["pbpaste", udid], timeout: 30, udid: udid)
         guard !result.stdout.isEmpty else { return nil }
-        return String(decoding: result.stdout, as: UTF8.self)
+        try Clipboard.checkSize(result.stdout.count)
+        guard let text = String(data: result.stdout, encoding: .utf8) else {
+            throw BackendError.failed("Clipboard data is not UTF-8 text.")
+        }
+        return text
     }
 
     // MARK: Biometrics

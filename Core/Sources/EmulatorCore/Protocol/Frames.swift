@@ -237,19 +237,54 @@ final class FramesServer: @unchecked Sendable {
 final class GuestBridge: @unchecked Sendable {
     let listener: TCPListener
     var port: Int { listener.port }
+    private let lock = NSLock()
+    private var closed = false
+    private var connections: [ObjectIdentifier: TCPStream] = [:]
 
     init(runnerPort: @escaping @Sendable () -> Int?) throws {
         listener = try TCPListener()
-        listener.serve(name: "bridge") { client in
-            guard let port = runnerPort(), let runner = TCPStream.connect(port: port) else { return client.close() }
+        listener.serve(name: "bridge") { [weak self] client in
+            guard let self, self.register(client) else { return client.close() }
+            defer { self.finish(client) }
+            // Looking up a runner can involve a health probe. A stop while
+            // waiting must never forward this client to the next boot.
+            guard let port = runnerPort(), self.isOpen, let runner = TCPStream.connect(port: port) else { return }
+            guard self.register(runner) else { return runner.close() }
+            defer { self.finish(runner) }
             GuestBridge.pump(client, runner)
         }
     }
 
-    func close() { listener.close() }
+    private var isOpen: Bool { lock.lock(); defer { lock.unlock() }; return !closed }
 
-    /// Copies bytes both ways until either side ends, then closes both.
-    static func pump(_ a: TCPStream, _ b: TCPStream) {
+    private func register(_ stream: TCPStream) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard !closed else { return false }
+        connections[ObjectIdentifier(stream)] = stream
+        return true
+    }
+
+    private func finish(_ stream: TCPStream) {
+        lock.lock()
+        connections[ObjectIdentifier(stream)] = nil
+        lock.unlock()
+        stream.close()
+    }
+
+    func close() {
+        lock.lock()
+        guard !closed else { lock.unlock(); return }
+        closed = true
+        let active = Array(connections.values)
+        lock.unlock()
+        listener.close()
+        // Interrupt both sides, even when the worker is blocked on a write.
+        // Only the worker closes its descriptors, so poll never sees a reused fd.
+        for stream in active { stream.interrupt() }
+    }
+
+    /// Copies bytes both ways until either side ends or the device stops.
+    private static func pump(_ a: TCPStream, _ b: TCPStream) {
         var descriptors = [pollfd(fd: a.fd, events: Int16(POLLIN), revents: 0), pollfd(fd: b.fd, events: Int16(POLLIN), revents: 0)]
         loop: while true {
             let ready = poll(&descriptors, 2, 1000)
@@ -261,7 +296,5 @@ final class GuestBridge: @unchecked Sendable {
                 if !to.write(bytes) { break loop }
             }
         }
-        a.close()
-        b.close()
     }
 }

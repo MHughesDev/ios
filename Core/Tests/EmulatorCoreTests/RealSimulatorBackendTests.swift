@@ -1,4 +1,4 @@
-import EmulatorCore
+@testable import EmulatorCore
 import XCTest
 
 final class RealSimulatorBackendTests: XCTestCase {
@@ -214,6 +214,53 @@ final class RealSimulatorBackendTests: XCTestCase {
 
     // MARK: The UI runner
 
+    func testRunnerHelloRequiresAnIOSGuestAndTheExpectedProtocol() {
+        func hello(
+            id: JSONValue = 1, version: String = RunnerArtifact.protocolName,
+            guest: JSONValue = ["name": "devicelab-ios-runner", "version": "0.1.0"],
+            os: JSONValue = ["family": "ios", "version": "18.2"],
+            methods: JSONValue = ["health", "hello", "tap"]
+        ) -> Data {
+            let reply: JSONValue = [
+                "id": id,
+                "result": [
+                    "protocol": .string(version), "guest": guest, "os": os, "capabilities": methods,
+                ],
+            ]
+            return reply.encoded()
+        }
+        XCTAssertTrue(HTTPRunnerProbe.isRunnerHello(hello()))
+        XCTAssertFalse(HTTPRunnerProbe.isRunnerHello(hello(id: true)))
+        XCTAssertFalse(HTTPRunnerProbe.isRunnerHello(hello(id: 2)))
+        XCTAssertFalse(HTTPRunnerProbe.isRunnerHello(hello(version: "devicelab-guest/2")))
+        XCTAssertFalse(HTTPRunnerProbe.isRunnerHello(hello(guest: ["version": "0.1.0"])))
+        XCTAssertFalse(HTTPRunnerProbe.isRunnerHello(hello(guest: ["name": "runner"])))
+        XCTAssertFalse(HTTPRunnerProbe.isRunnerHello(hello(guest: ["name": 123, "version": "0.1.0"])))
+        XCTAssertFalse(HTTPRunnerProbe.isRunnerHello(hello(guest: ["name": "runner", "version": false])))
+        XCTAssertFalse(HTTPRunnerProbe.isRunnerHello(hello(os: ["family": "macos", "version": "15"])))
+        XCTAssertFalse(HTTPRunnerProbe.isRunnerHello(hello(os: ["family": "ios"])))
+        XCTAssertFalse(HTTPRunnerProbe.isRunnerHello(hello(os: ["family": "ios", "version": 18])))
+        XCTAssertFalse(HTTPRunnerProbe.isRunnerHello(hello(methods: ["hello", "health", 42])))
+        XCTAssertTrue(HTTPRunnerProbe.isRunnerHello(hello(methods: ["tap"])))
+        XCTAssertTrue(HTTPRunnerProbe.isRunnerHello(hello(methods: [])))
+        XCTAssertFalse(HTTPRunnerProbe.isRunnerHello(hello(methods: "health")))
+        XCTAssertFalse(HTTPRunnerProbe.isRunnerHello(Data(#"{"id":1,"result":null}"#.utf8)))
+        XCTAssertFalse(HTTPRunnerProbe.isRunnerHello(Data(#"{"id":1,"error":{}}"#.utf8)))
+        XCTAssertFalse(HTTPRunnerProbe.isRunnerHello(Data()))
+    }
+
+    func testPrivateRunnerKeepsPathsWithSpacesInSingleArguments() throws {
+        let root = try Fixtures.temporaryDirectory().appendingPathComponent("iOS Emulator")
+        let paths = EmulatorPaths(dataDirectory: root)
+        let launcher = try runnerSetup(paths, probe: FakeProbe()).launcher
+        let file = paths.runDirectory.appendingPathComponent("device.xctestrun")
+        let args = launcher.xcodebuildArguments(xctestrun: file, udid: "device", deviceSet: paths.deviceSet)
+        XCTAssertTrue(args.contains(file.path))
+        XCTAssertTrue(args.contains("-DVTSimulatorSetLocation=\(paths.deviceSet.path)"))
+        XCTAssertEqual(args.filter { $0.hasPrefix("-DVTSimulatorSetLocation") }.count, 1)
+        XCTAssertEqual(args.filter { $0.hasPrefix("id=") }, ["id=device"])
+    }
+
     func testRunnerIsInstalledStartedAndAnswering() async throws {
         let probe = FakeProbe()
         probe.setAnswering(true)
@@ -232,6 +279,10 @@ final class RealSimulatorBackendTests: XCTestCase {
         let xcodebuild = try XCTUnwrap(fake.calls.first { $0.first == "xcodebuild" && $0.dropFirst().first == "test-without-building" })
         XCTAssertTrue(xcodebuild.contains("-only-testing:RunnerUITests/DeviceLabRunnerTests/testServe"))
         XCTAssertTrue(xcodebuild.contains("id=\(try XCTUnwrap(created.simulatorUDID))"))
+        XCTAssertEqual(fake.setPathsSeen, [paths.deviceSet.path])
+        XCTAssertTrue(xcodebuild.contains("-DVTSimulatorSetLocation=\(paths.deviceSet.path)"))
+        let parallel = try XCTUnwrap(xcodebuild.firstIndex(of: "-parallel-testing-enabled"))
+        XCTAssertEqual(xcodebuild[parallel + 1], "NO")
 
         // The endpoint is loopback-only with a per-device token that is not on the command line.
         let endpoint = try await manager.runnerEndpoint(created.id)
@@ -257,6 +308,7 @@ final class RealSimulatorBackendTests: XCTestCase {
         XCTAssertEqual(stopped.state, .stopped)
         let afterStop = await backend.runnerEndpoint(udid: try XCTUnwrap(created.simulatorUDID))
         XCTAssertNil(afterStop)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file))
     }
 
     func testRunnerThatNeverAnswersQuarantinesTheDevice() async throws {
@@ -270,14 +322,23 @@ final class RealSimulatorBackendTests: XCTestCase {
         let quarantined = try await manager.start(created.id)
         XCTAssertEqual(quarantined.state, .quarantined)
         XCTAssertTrue(try XCTUnwrap(quarantined.lastError).contains("UI runner did not answer"))
+        let detail = try XCTUnwrap(quarantined.lastError)
+        XCTAssertTrue(detail.contains("handshake") || detail.contains("Waiting for Xcode"))
+        XCTAssertFalse(detail.contains("DEVICELAB_RUNNER_READY"))
+        XCTAssertFalse(detail.contains(try XCTUnwrap(probe.endpoints.first).token))
         // The screen still works on a quarantined device, and it can be stopped.
         _ = try await manager.frame(created.id)
+        let unavailable = try await manager.runnerEndpoint(created.id)
+        XCTAssertNil(unavailable, "A live process alone must not authorize a guest endpoint")
         probe.setAnswering(true)
+        let recovered = try await manager.runnerEndpoint(created.id)
+        XCTAssertNotNil(recovered, "A late hello can still recover the bridge")
         let stopped = try await manager.stop(created.id)
         XCTAssertEqual(stopped.state, .stopped)
         // A start from quarantine works once the runner answers.
         let again = try await manager.start(created.id)
         XCTAssertEqual(again.state, .running)
+        _ = try await manager.stop(created.id)
     }
 
     func testRunnerWhoseXcodebuildExitsReportsItsOutput() async throws {
@@ -292,6 +353,16 @@ final class RealSimulatorBackendTests: XCTestCase {
         let result = try await manager.start(created.id)
         XCTAssertEqual(result.state, .quarantined)
         XCTAssertTrue(try XCTUnwrap(result.lastError).contains("Unable to find a device"), "\(String(describing: result.lastError))")
+        let state = try await backend.readiness(udid: try XCTUnwrap(created.simulatorUDID))
+        XCTAssertTrue(state.runnerExited)
+        XCTAssertTrue(state.isUsable)
+        XCTAssertFalse(state.isReady)
+        probe.setAnswering(true)
+        let endpoint = try await manager.runnerEndpoint(created.id)
+        XCTAssertNil(endpoint)
+        let files = try FileManager.default.contentsOfDirectory(atPath: paths.runDirectory.path)
+        XCTAssertTrue(files.isEmpty, "Remove the token-bearing copy even when xcodebuild fails")
+        _ = try await manager.stop(created.id)
     }
 
     // MARK: Frames and input

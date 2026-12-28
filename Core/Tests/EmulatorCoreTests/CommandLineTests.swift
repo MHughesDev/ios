@@ -3,6 +3,23 @@ import Foundation
 import XCTest
 
 final class CommandLineTests: XCTestCase {
+    func testTokenFilesIgnoreExactlyOneLFOrCRLF() throws {
+        let directory = try Fixtures.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("control-token")
+        for length in [22, 32, 256] {
+            let token = String(repeating: "x", count: length - 1) + "_"
+            for suffix in ["", "\n", "\r\n"] {
+                try Data((token + suffix).utf8).write(to: file)
+                XCTAssertEqual(try HeadlessLauncher.token(environment: [:], tokenFile: file.path), token)
+            }
+            for suffix in ["\r", "\n\n", "\r\n\r\n", " "] {
+                try Data((token + suffix).utf8).write(to: file)
+                XCTAssertThrowsError(try HeadlessLauncher.token(environment: [:], tokenFile: file.path))
+            }
+        }
+    }
+
     func testParse() {
         XCTAssertEqual(EmulatorCommand.parse(["--version"]), .version)
         XCTAssertEqual(EmulatorCommand.parse(["-V"]), .version)

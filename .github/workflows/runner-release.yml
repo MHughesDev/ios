@@ -15,7 +15,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: runner-release-${{ github.event.inputs.version || github.ref_name }}
+  group: runner-release-${{ inputs.version && format('runner-v{0}', inputs.version) || github.ref_name }}
   cancel-in-progress: false
 env:
   # One Xcode for the whole release; it is recorded in the archive's manifest.json.
@@ -80,20 +80,18 @@ jobs:
           python3 runner/scripts/verify-release.py "runner/dist/$NAME.zip" --version "$VERSION"
           (cd runner/dist && shasum -a 256 -c "$NAME.zip.sha256")
           unzip -p "runner/dist/$NAME.zip" "$NAME/manifest.json"
-      # Smoke test, continue-on-error until it has passed on a hosted runner: boots a simulator from the image's
-      # default device set, starts the unpacked archive the way DeviceLab does (xcodebuild test-without-building
-      # with TEST_RUNNER_ variables) and calls hello and health with the token. A failure here does not block the
-      # release; read its log before an app release bundles the archive.
+      # Use the same unpacked archive that will be published. Smoke failures stop this job.
       - name: Smoke test the archive on a simulator
         id: smoke
-        continue-on-error: true
         timeout-minutes: 20
         env:
           VERSION: ${{ steps.version.outputs.version }}
           NAME: ${{ steps.version.outputs.name }}
         run: |
-          work="$RUNNER_TEMP/runner-smoke"
-          rm -rf "$work" && mkdir -p "$work"
+          set -euo pipefail
+          umask 077
+          work="$(mktemp -d "$RUNNER_TEMP/runner-smoke.XXXXXX")"
+          trap 'rm -rf "$work"' EXIT
           ditto -x -k "runner/dist/$NAME.zip" "$work"
           udid="$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
@@ -103,41 +101,24 @@ jobs:
           ')"
           echo "simulator $udid"
           xcrun simctl bootstatus "$udid" -b
-          port=8100
+          port="$(python3 -c '
+          import socket
+          with socket.socket() as s:
+              s.bind(("127.0.0.1", 0))
+              print(s.getsockname()[1])
+          ')"
           token="$(openssl rand -hex 24)"
           echo "::add-mask::$token"
           log="$work/xcodebuild.log"
           TEST_RUNNER_DEVICELAB_RUNNER_TOKEN="$token" TEST_RUNNER_DEVICELAB_RUNNER_PORT="$port" \
             xcodebuild test-without-building -xctestrun "$work/$NAME/DeviceLabRunner.xctestrun" \
-            -destination "id=$udid" -only-testing:RunnerUITests/DeviceLabRunnerTests/testServe >"$log" 2>&1 &
+            -destination "id=$udid" -parallel-testing-enabled NO -only-testing:RunnerUITests/DeviceLabRunnerTests/testServe >"$log" 2>&1 &
           pid=$!
-          trap 'kill $pid 2>/dev/null || true; tail -50 "$log"' EXIT
-          url="http://127.0.0.1:$port/rpc"
-          for _ in $(seq 1 300); do
-            kill -0 "$pid" 2>/dev/null || { echo "::error::xcodebuild exited before the runner listened"; exit 1; }
-            # Any HTTP answer (a GET gets 405) means the runner listens.
-            curl -s --max-time 1 -o /dev/null "$url" && break
-            sleep 1
-          done
-          auth="Authorization: Bearer $token"
-          hello="{\"id\":1,\"method\":\"hello\",\"params\":{\"protocol\":\"devicelab-guest/1\",\"token\":\"$token\"}}"
-          curl -sS --fail --max-time 60 -H "$auth" -H 'Content-Type: application/json' --data "$hello" "$url" \
-            | tee "$work/hello.json"
-          echo
-          curl -sS --fail --max-time 60 -H "$auth" -H 'Content-Type: application/json' \
-            --data '{"id":2,"method":"health","params":{}}' "$url" | tee "$work/health.json"
-          echo
-          jq -e --arg v "$VERSION" '.result.protocol == "devicelab-guest/1" and .result.guest.version == $v' \
-            "$work/hello.json"
-          jq -e '.result.ok == true' "$work/health.json"
-          # Without the token the runner must refuse.
-          code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H 'Content-Type: application/json' \
-            --data '{"id":3,"method":"health","params":{}}' "$url")"
-          [[ "$code" == 401 ]] || { echo "::error::a request without the token got HTTP $code, not 401"; exit 1; }
-      - name: Report the smoke test
-        if: steps.smoke.outcome == 'failure'
-        run: echo "::warning::The simulator smoke test failed (continue-on-error). Check its log before an app release bundles it."
+          # Xcode can include the test environment in its log. Never print or upload it.
+          trap 'kill "$pid" 2>/dev/null || true; rm -rf "$work"' EXIT
+          python3 runner/scripts/check-live-runner.py "$pid" "$port" "$VERSION" <<< "$token"
       - name: Publish the GitHub release
+        if: success() && steps.smoke.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
@@ -163,23 +144,24 @@ jobs:
             unzip -p "$zip" "$NAME/manifest.json"
             echo '```'
           } > "$notes"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$zip" "$zip.sha256" --clobber --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create "$TAG" "$zip" "$zip.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "iOS UI runner $VERSION" --notes-file "$notes"
+          # A dispatch can create a new tag, but must never publish against another commit.
+          tags="$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq '.[].ref')"
+          if grep -Fxq "refs/tags/$TAG" <<< "$tags"; then
+            commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
+            if [[ "$commit" != "$GITHUB_SHA" ]]; then
+              echo "::error::The runner tag points to a different commit"
+              exit 1
+            fi
+          elif [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            echo "::error::The pushed runner tag no longer exists"
+            exit 1
           fi
+          # An existing release must retain the checksum users already have.
+          gh release create "$TAG" "$zip" "$zip.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "iOS UI runner $VERSION" --notes-file "$notes"
           {
             echo "### $NAME.zip"
             echo
             echo "- url: \`$url\`"
             echo "- sha256: \`$sha\`"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Keep the smoke-test log
-        if: always() && steps.smoke.outcome != 'skipped'
-        uses: actions/upload-artifact@v6
-        with:
-          name: runner-smoke-log
-          path: ${{ runner.temp }}/runner-smoke/xcodebuild.log
-          if-no-files-found: ignore
-          retention-days: 14

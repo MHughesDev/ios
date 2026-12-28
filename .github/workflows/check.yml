@@ -4,6 +4,15 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      live_simulator:
+        description: "Boot a disposable iPhone and verify a tap on this runner"
+        type: boolean
+        default: false
+      live_runner:
+        description: "Also build and authenticate the DeviceLab runner on a second private simulator"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -36,10 +45,10 @@ jobs:
       - name: Check the version
         run: scripts/check-version.sh
   app-macos:
-    # The SwiftUI app target (App/IOSEmulator.xcodeproj), with the same Xcode as the runner release. Build only:
-    # CI boots no simulator (the real-Mac check is a person's, see README).
+    # The SwiftUI app target, with the same Xcode as the runner release.
+    # Only the opt-in smoke step below boots a disposable simulator.
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       XCODE_VERSION: '16.4'
     steps:
@@ -81,6 +90,35 @@ jobs:
           name: phone-window-screenshots
           path: ${{ runner.temp }}/screenshots/*.png
           if-no-files-found: warn
+      - name: Verify a live simulator in a private device set
+        if: >-
+          (github.event_name == 'workflow_dispatch' && (inputs.live_simulator || inputs.live_runner)) ||
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository &&
+          github.head_ref == 'feat/ios-live-simulator-smoke')
+        timeout-minutes: 35
+        env:
+          VERIFY_RUNNER: ${{ inputs.live_runner || github.head_ref == 'feat/ios-live-simulator-smoke' }}
+        run: |
+          status=0
+          if [ "$VERIFY_RUNNER" = true ]; then
+            version=$(tr -d '[:space:]' < runner/VERSION)
+            runner/scripts/build-release.sh "$version"
+            stage="runner/build/stage/devicelab-ios-runner-${version}-iphonesimulator"
+            python3 scripts/smoke-simulator.py --runner "$stage" || status=$?
+          else
+            python3 scripts/smoke-simulator.py || status=$?
+          fi
+          if [ "$status" = 77 ]; then
+            echo "::warning::Live simulator check skipped. No compatible runtime was available."
+            echo "Live simulator check **skipped**. No compatible runtime was available." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$status" != 0 ]; then
+            echo "Live simulator verification **failed** (runner requested: $VERIFY_RUNNER)." >> "$GITHUB_STEP_SUMMARY"
+            exit "$status"
+          elif [ "$VERIFY_RUNNER" = true ]; then
+            echo "Verified standalone boot, app install and tap, CLI lifecycle, private guest authentication, health and cleanup." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Live simulator verified. CLI handshake, boot, application install, tap and cleanup passed." >> "$GITHUB_STEP_SUMMARY"
+          fi
   runner-protocol:
     # The iOS UI runner's protocol core (runner/GuestProtocol): Foundation only, so it is tested on Linux.
     runs-on: ubuntu-24.04
