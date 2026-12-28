@@ -21,14 +21,17 @@ final class LiveSimulatorTests: XCTestCase {
         let backend = RealSimulatorBackend(paths: paths, io: SimulatorBridge.makeProvider())
         let manager = DeviceManager(store: DeviceStore(directory: paths.devices), backend: backend)
         let choices = try await manager.newDeviceOptions()
+        print("LIVE_SIMULATOR_CATALOG_OK")
         let model = try XCTUnwrap(choices.defaultModel, "No simulator model in Xcode")
         let runtime = try XCTUnwrap(choices.defaultRuntime, "No installed iOS runtime")
         let record = try await manager.create(model: model, runtime: runtime, name: "Desktop smoke")
+        print("LIVE_SIMULATOR_CREATE_OK")
         let udid = try XCTUnwrap(record.simulatorUDID)
         let opened = try await manager.openInWindow(record.id)
         guard opened.state == .running else {
             return XCTFail("Standalone boot failed. \(opened.lastError ?? opened.state.rawValue)")
         }
+        print("LIVE_SIMULATOR_WINDOW_OK")
         let readiness = try await backend.readiness(udid: udid)
         XCTAssertEqual(readiness.stage, .springBoard)
         XCTAssertFalse(readiness.runnerRequired)

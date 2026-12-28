@@ -11,6 +11,7 @@ final class Framebuffer: @unchecked Sendable {
     private let target: SimTarget
     private let context = CIContext(options: [CIContextOption.cacheIntermediates: false])
     private let lock = NSLock()
+    private var needsPortRefresh = true
 
     init(target: SimTarget) {
         self.target = target
@@ -19,6 +20,12 @@ final class Framebuffer: @unchecked Sendable {
     func surface() throws -> IOSurfaceRef {
         guard let io = ObjC.object(target.device, "io") else {
             throw PrivateAPI.missing("SimDevice.io")
+        }
+        // A new headless session can start with an empty port cache. Refresh
+        // before discovery, then reuse the cache while the display is healthy.
+        if needsPortRefresh, let refresh = ObjC.method(io, "updateIOPorts") {
+            typealias RefreshPorts = @convention(c) (AnyObject, Selector) -> Void
+            unsafeBitCast(refresh.0, to: RefreshPorts.self)(io, refresh.1)
         }
         guard let ports = ObjC.object(io, "ioPorts") as? [AnyObject] else {
             throw PrivateAPI.missing("SimDeviceIOClient.ioPorts")
@@ -34,6 +41,7 @@ final class Framebuffer: @unchecked Sendable {
             for key in ["framebufferSurface", "ioSurface"] {
                 // The getter returns an IOSurfaceRef (a CF object); check its type before using it.
                 if let obj = ObjC.object(descriptor, key), CFGetTypeID(obj) == IOSurfaceGetTypeID() {
+                    needsPortRefresh = false
                     return unsafeBitCast(obj, to: IOSurfaceRef.self)
                 }
             }
@@ -41,6 +49,7 @@ final class Framebuffer: @unchecked Sendable {
         // A headless, booted simulator may have a working screen before the private
         // IOSurface appears. Let RealSimulatorBackend take a public simctl screenshot
         // for this frame. The next request will try the private surface again.
+        needsPortRefresh = true
         throw BackendError.unavailable("the simulator has no display surface yet")
     }
 

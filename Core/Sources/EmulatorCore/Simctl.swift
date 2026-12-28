@@ -58,17 +58,19 @@ public struct Simctl: Sendable {
     // MARK: Lists
 
     public func runtimes() async throws -> [SimctlRuntime] {
-        let result = try await run(["list", "-j", "runtimes"], timeout: 60)
+        // CoreSimulator can take more than a minute to initialize a fresh
+        // private set or mount a runtime after Xcode changes.
+        let result = try await run(["list", "-j", "runtimes"], timeout: 180)
         return try SimctlParser.runtimes(result.stdout)
     }
 
     public func deviceTypes() async throws -> [SimctlDeviceType] {
-        let result = try await run(["list", "-j", "devicetypes"], timeout: 60)
+        let result = try await run(["list", "-j", "devicetypes"], timeout: 180)
         return try SimctlParser.deviceTypes(result.stdout)
     }
 
     public func devices() async throws -> [SimctlDevice] {
-        let result = try await run(["list", "-j", "devices"], timeout: 60)
+        let result = try await run(["list", "-j", "devices"], timeout: 180)
         return try SimctlParser.devices(result.stdout)
     }
 
