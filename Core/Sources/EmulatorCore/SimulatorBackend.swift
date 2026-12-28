@@ -153,7 +153,12 @@ public actor StubSimulatorBackend: SimulatorBackend {
 
     public private(set) var calls: [Call] = []
     public private(set) var booted: Set<String> = []
-    public private(set) var pasteboardContents: String?
+    private var pasteboards: [String: String] = [:]
+    /// Convenience for tests with one simulator. With multiple devices use pasteboardText(udid:).
+    public var pasteboardContents: String? {
+        guard simulators.count == 1, let udid = simulators.first else { return nil }
+        return pasteboards[udid]
+    }
     private var simulators: Set<String> = []
     private let stubCatalog: BackendCatalog
     /// When set, the next call fails with this error (and the setting clears).
@@ -194,11 +199,13 @@ public actor StubSimulatorBackend: SimulatorBackend {
 
     public func erase(udid: String) async throws {
         try check(udid)
+        pasteboards[udid] = nil
         calls.append(.erase(udid))
     }
 
     public func delete(udid: String) async throws {
         try check(udid)
+        pasteboards[udid] = nil
         simulators.remove(udid)
         booted.remove(udid)
         calls.append(.delete(udid))
@@ -264,13 +271,13 @@ public actor StubSimulatorBackend: SimulatorBackend {
 
     public func pasteboard(udid: String, text: String) async throws {
         try check(udid)
-        pasteboardContents = text
+        pasteboards[udid] = text
         calls.append(.pasteboard(text))
     }
 
     public func pasteboardText(udid: String) async throws -> String? {
         try check(udid)
-        return pasteboardContents
+        return pasteboards[udid]
     }
 
     public func setLocation(udid: String, _ point: Coordinate) async throws {

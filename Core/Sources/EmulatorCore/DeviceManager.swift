@@ -342,9 +342,12 @@ public actor DeviceManager {
 
     public func pasteboardText(_ id: UUID) async throws -> String? {
         let udid = try usableUDID(id)
+        let epoch = epochs[id]
         let text = try await backend.pasteboardText(udid: udid)
-        // A simulator can stop or be replaced while pbpaste is running.
-        guard try usableUDID(id) == udid else { throw BackendError.failed("The simulator changed during the read.") }
+        // An erase or restart can finish with the same UDID while pbpaste is running.
+        guard !Task.isCancelled, epochs[id] == epoch, try usableUDID(id) == udid else {
+            throw BackendError.failed("The simulator changed during the read.")
+        }
         if let text { try Clipboard.checkSize(text.utf8.count) }
         return text
     }
