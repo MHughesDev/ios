@@ -51,7 +51,8 @@ public enum HeadlessLauncher {
                 throw LaunchFailure(LaunchStatus.cannotStart, "Cannot read the token file \(path).")
             }
             var text = String(decoding: data, as: UTF8.self)
-            if text.hasSuffix("\r\n") { text.removeLast(2) } else if text.hasSuffix("\n") { text.removeLast() }
+            // Swift treats CRLF as one Character, just like LF.
+            if text.last == "\r\n" || text.last == "\n" { text.removeLast() }
             token = text
         }
         let allowed = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
