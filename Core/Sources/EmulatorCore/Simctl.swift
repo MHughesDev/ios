@@ -164,8 +164,16 @@ public struct Simctl: Sendable {
     }
 
     public func springBoardIsUp(_ udid: String) async throws -> Bool {
-        let result = try await run(["spawn", udid, "launchctl", "list"], timeout: 20, udid: udid) { _ in true }
-        return result.exitCode == 0 && result.out.lowercased().contains("com.apple.springboard")
+        // A cold device can report Booted before launchd responds. DeviceManager
+        // polls until its readiness deadline. Never infer readiness from a timeout.
+        do {
+            let result = try await run(["spawn", udid, "launchctl", "list"], timeout: 30, udid: udid) { _ in true }
+            return result.exitCode == 0 && result.out.lowercased().contains("com.apple.springboard")
+        } catch BackendError.failed {
+            // CommandRunner reports a timed-out process as failed. A missing
+            // executable or developer tool remains an unavailable error.
+            return false
+        }
     }
 
     /// The screen through `simctl io screenshot`: public and slow (a few frames a second). The fallback when the
