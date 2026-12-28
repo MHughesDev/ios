@@ -219,17 +219,15 @@ The **Runner release** workflow (`.github/workflows/runner-release.yml`) builds 
 3. The workflow refuses a version that is not `MAJOR.MINOR.PATCH` or differs from `VERSION`. It then runs
    `swift test` on `GuestProtocol` and the verifier's tests, runs `scripts/build-release.sh <version>`, checks the
    archive with `scripts/verify-release.py` and `shasum -a 256 -c`, and smoke-tests it (below).
-4. It creates the GitHub release `runner-v<version>` with the zip and its `.sha256` attached. The release notes and
-   the run's summary show the asset url and the sha256. Re-running the workflow for a version that already has a
-   release replaces its two assets (`gh release upload --clobber`), which changes the sha256: do that only before
-   the app release bundles it.
+4. A successful smoke test allows the workflow to create the GitHub release `runner-v<version>` and attach the
+   zip and its `.sha256`. The tag must point to the tested commit. An existing release keeps its original files.
+   Use a new version to distribute changes.
 
-The smoke test boots an iPhone simulator from the runner image's default device set, unpacks the archive, starts it
-the way DeviceLab does (`xcodebuild test-without-building` with the `TEST_RUNNER_` variables), and checks that
-`hello` answers with `devicelab-guest/1` and the release version, that `health` is ok, and that a request without
-the token gets HTTP 401. It is `continue-on-error: true` until it has passed on a hosted runner: a failure leaves a
-warning, is named in the release notes, and keeps the `xcodebuild` log as the `runner-smoke-log` artifact, but does
-not block the release. Read it before an app release bundles that archive.
+The smoke test unpacks the verified archive, boots an iPhone simulator on the hosted Mac and runs
+`xcodebuild test-without-building` with parallel testing disabled. It checks the runner identity, version and
+protocol, calls `health`, and requires HTTP 401 for missing and incorrect bearer credentials. A timeout, failed
+check or early Xcode exit stops publication. The build log may contain test environment variables, so the
+workflow reports the failing check and discards the raw log.
 
 ### Release assets
 
