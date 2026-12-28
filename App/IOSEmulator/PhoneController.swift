@@ -274,17 +274,13 @@ final class PhoneController: ObservableObject {
 
     // MARK: Input
 
-    func touch(_ phase: TouchPhase, at point: PhonePoint, drawn: PhoneSize) {
-        let f = TouchMapper.fractions(point: point, drawn: drawn, orientation: orientation)
-        enqueue(.touch(phase, f.x, f.y))
-    }
-
-    func key(usage: UInt32, down: Bool) { enqueue(.key(usage, down)) }
-
-    // An input queued for a previous device must never land on the new screen.
-    private func enqueue(_ event: InputEvent) {
-        guard let deviceID, canInteract else { return }
-        input.continuation.yield((deviceID, event))
+    /// A view can lose focus after the selection has changed. Always use
+    /// the input session's original ID, even for its final release events.
+    func sendScreenInput(_ event: PhoneInputSession.Event, to id: UUID) {
+        switch event {
+        case let .touch(phase, point): input.continuation.yield((id, .touch(phase, point.x, point.y)))
+        case let .key(usage, down): input.continuation.yield((id, .key(usage, down)))
+        }
     }
 
     private func deliver(_ event: InputEvent, to deviceID: UUID) async {
@@ -296,7 +292,7 @@ final class PhoneController: ObservableObject {
             case .button(let button, let down): try await manager.button(deviceID, button, down: down)
             }
         } catch {
-            show(String(describing: error))
+            if self.deviceID == deviceID { show(String(describing: error)) }
         }
     }
 
