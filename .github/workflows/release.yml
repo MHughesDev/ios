@@ -1,6 +1,6 @@
 name: Release
 # Builds the iOS Emulator dmg and the runner archive with sha256 checksums (package.yml). A dispatch run stops there:
-# the files are the `release-files` artifact, checked and ready. Only a tag v<version> publishes a GitHub release,
+# the files are the `release-files` artifact, checked and ready. Only a push of v<version> publishes a GitHub release,
 # and the version must equal the sources' (scripts/check-version.sh). See README, "Releases".
 on:
   push:
@@ -26,7 +26,8 @@ jobs:
     secrets: inherit
   publish:
     needs: package
-    if: startsWith(github.ref, 'refs/tags/v')
+    # A manual rehearsal can select an existing tag. Never replace its public assets.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
