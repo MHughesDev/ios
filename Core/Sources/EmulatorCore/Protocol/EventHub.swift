@@ -18,9 +18,18 @@ final class ControlConnection: @unchecked Sendable {
         [UInt8](value.encoded()) + [10]
     }
 
+    /// Escaped text can exceed the message limit even when the UTF-8 text fits.
+    static func responseLine(_ value: JSONValue) -> [UInt8] {
+        let bytes = line(value)
+        guard bytes.count - 1 > EmulatorControlProtocol.messageLimit, case let .object(response) = value else {
+            return bytes
+        }
+        return line(.object(["id": response["id"] ?? .null, "error": EmuError.failed("Response too large.").json]))
+    }
+
     /// Writes a response now.
     func send(_ value: JSONValue) {
-        let bytes = ControlConnection.line(value)
+        let bytes = ControlConnection.responseLine(value)
         lock.lock(); defer { lock.unlock() }
         guard !closed else { return }
         stream.write(bytes)
