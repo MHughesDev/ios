@@ -40,6 +40,8 @@ public actor DeviceManager {
     private let readinessPolicy: ReadinessPolicy
     private var observer: (@Sendable (ManagerEvent) -> Void)?
     private var epochs: [UUID: Int] = [:]
+    /// Damaged simulator identities stay visible in list but cannot be acted on.
+    private var ambiguousControlIDs: Set<UUID> = []
 
     /// Calls `observer` for every state change, inside the manager: it must return quickly and never call back in.
     public func setObserver(_ observer: (@Sendable (ManagerEvent) -> Void)?) {
@@ -79,9 +81,60 @@ public actor DeviceManager {
         try store.list().filter { $0.control != nil }
     }
 
+    /// Called once, under the headless directory lock and before accepting
+    /// connections. A new process cannot adopt the previous process's runner.
+    func recoverHeadlessDevices() async throws {
+        let records = try store.list()
+        let owners = Dictionary(grouping: records.compactMap { $0.simulatorUDID?.lowercased() }, by: { $0 })
+        for var record in records where record.control != nil {
+            // A damaged record must not target a different device (including
+            // simctl's "booted" alias) or a desktop-owned simulator.
+            guard let udid = record.simulatorUDID else {
+                // Creation never returned a simulator id. Deleting this
+                // metadata-only record is safe and lets the host retry.
+                record.state = .error
+                record.lastError = "Device creation did not finish. Delete this record and try again."
+                try store.save(record)
+                continue
+            }
+            guard UUID(uuidString: udid) != nil, owners[udid.lowercased()]?.count == 1 else {
+                ambiguousControlIDs.insert(record.id)
+                record.state = .error
+                record.lastError = "Invalid or shared simulator identity. Check the device record."
+                try store.save(record)
+                continue
+            }
+            switch record.state {
+            case .stopped:
+                continue
+            case .creating, .deleting:
+                // An interrupted operation has no continuation in this process.
+                // Preserve its files and require an explicit retry.
+                record.lastError = "The emulator exited while \(record.state.rawValue) this device."
+                record.state = .error
+                try store.save(record)
+            case .running, .starting, .stopping, .resetting, .quarantined, .error:
+                // A failed boot can leave SpringBoard running even in .error.
+                do {
+                    try await backend.shutdown(udid: udid)
+                } catch {
+                    record.state = .error
+                    record.lastError = "Could not stop the previous simulator session."
+                    try store.save(record)
+                    continue
+                }
+                if record.state != .error { try apply(.observedStopped, to: &record) }
+            }
+        }
+    }
+
     /// The device DeviceLab knows by `deviceID`, if there is one.
     public func device(deviceID: String) throws -> DeviceRecord? {
-        try controlDevices().first { $0.control?.deviceID == deviceID }
+        let found = try controlDevices().first { $0.control?.deviceID == deviceID }
+        if let found, ambiguousControlIDs.contains(found.id) {
+            throw BackendError.failed("Invalid or shared simulator identity. Check the device record.")
+        }
+        return found
     }
 
     /// Creates a record in `creating`, makes the simulator and leaves the device `stopped`, or `error` if the
@@ -300,18 +353,27 @@ public actor DeviceManager {
     /// Deletes the simulator and the record.
     public func delete(_ id: UUID) async throws {
         var record = try device(id)
+        let beforeDeletion = record
         let needsShutdown = record.state.isAlive
         try apply(.delete, to: &record)
         _ = supersede(id)
-        if let udid = record.simulatorUDID {
-            do {
-                if needsShutdown { try? await backend.shutdown(udid: udid) }
-                try await backend.delete(udid: udid)
-            } catch BackendError.unknownSimulator {
-                // Already gone: deleting the record is all that is left.
+        do {
+            if let udid = record.simulatorUDID {
+                do {
+                    if needsShutdown { try? await backend.shutdown(udid: udid) }
+                    try await backend.delete(udid: udid)
+                } catch BackendError.unknownSimulator {
+                    // Already gone: deleting the record is all that is left.
+                }
             }
+            try store.remove(id: id)
+        } catch {
+            // The pending deletion has no continuation now. Restore a record
+            // that permits retry instead of reporting "stopping" forever.
+            record = beforeDeletion
+            _ = try failed(&record, .failed("Could not finish deleting this device. Retry deletion."))
+            throw error
         }
-        try store.remove(id: id)
     }
 
     // MARK: Screen, input and apps (a device must be running, or quarantined with SpringBoard up)
