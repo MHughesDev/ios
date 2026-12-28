@@ -46,7 +46,9 @@ public enum PhoneFollowAction: Equatable, Sendable {
 public enum PhoneFollow {
     /// Resume the last window device if possible. DeviceLab owns its own devices.
     public static func preferred(in records: [DeviceRecord], lastID: UUID? = nil) -> DeviceRecord? {
-        let local = records.filter { $0.control == nil }
+        // Older versions left unallocated records behind after a failed create.
+        // A failed boot still has a UDID and can be retried normally.
+        let local = records.filter { $0.control == nil && !($0.state == .error && $0.simulatorUDID == nil) }
         return local.first { $0.id == lastID } ?? local.first { $0.state == .running } ?? local.first
     }
 

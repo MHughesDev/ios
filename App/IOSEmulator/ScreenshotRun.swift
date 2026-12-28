@@ -61,11 +61,31 @@ enum ScreenshotRun {
         }
     }
 
+    /// The offscreen renderer substitutes red-on-yellow tiles for unsupported
+    /// AppKit controls. Check for those tiles and an empty toolbar in both turns.
+    private static func checkToolbar(_ image: CGImage, scale: CGFloat, padding: CGFloat) throws {
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        let right = image.width - Int((padding + CGFloat(PhoneLayout.shadowMargin) + 4) * scale)
+        let left = right - Int(30 * scale)
+        var darkSamples = 0
+        for y in stride(from: 0, to: image.height, by: 4) {
+            for x in stride(from: max(left, 0), to: right, by: 4) {
+                guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+                if pixel.redComponent > 0.8 && pixel.blueComponent < 0.3 {
+                    throw BackendError.failed("Unsupported control in toolbar at \(x), \(y).")
+                }
+                if max(pixel.redComponent, pixel.greenComponent, pixel.blueComponent) < 0.45 { darkSamples += 1 }
+            }
+        }
+        guard darkSamples > 20 else { throw BackendError.failed("Toolbar icons are missing.") }
+    }
+
     static func runAndExit(into directory: URL) -> Never {
         var failures = 0
         func write<V: View>(_ name: String, _ view: V) {
+            let padding: CGFloat = 16
             let framed = view
-                .padding(16)
+                .padding(padding)
                 .background(Color(white: 0.9))
                 .environment(\.colorScheme, .light)
             let renderer = ImageRenderer(content: framed)
@@ -80,8 +100,11 @@ enum ScreenshotRun {
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                 try png.write(to: directory.appendingPathComponent(name + ".png"))
+                if name.hasPrefix("window-") {
+                    try checkToolbar(cg, scale: renderer.scale, padding: padding)
+                }
             } catch {
-                FileHandle.standardError.write(Data("could not write \(name): \(error)\n".utf8))
+                FileHandle.standardError.write(Data("screenshot \(name) failed: \(error)\n".utf8))
                 failures += 1
             }
         }
