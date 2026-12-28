@@ -480,12 +480,12 @@ public actor DeviceManager {
         return try udid(record)
     }
 
-    /// Polls until the device is ready or `readinessPolicy.timeout` passes. Returns the last reading; throws when
+    /// Polls until the device is ready, its runner exits or `readinessPolicy.timeout` passes. Returns the last reading; throws when
     /// SpringBoard never came up (the screen and input would not work).
     private func waitUntilReady(_ udid: String, op: Operation) async throws -> Readiness {
         let deadline = Date().addingTimeInterval(readinessPolicy.timeout)
         var last = try await backend.readiness(udid: udid)
-        while !last.isReady && Date() < deadline && isCurrent(op) {
+        while !last.isReady && !last.runnerExited && Date() < deadline && isCurrent(op) {
             try await Task.sleep(nanoseconds: UInt64(max(readinessPolicy.pollInterval, 0.001) * 1_000_000_000))
             last = try await backend.readiness(udid: udid)
         }

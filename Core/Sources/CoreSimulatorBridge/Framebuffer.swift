@@ -11,6 +11,7 @@ final class Framebuffer: @unchecked Sendable {
     private let target: SimTarget
     private let context = CIContext(options: [CIContextOption.cacheIntermediates: false])
     private let lock = NSLock()
+    private var needsPortRefresh = true
 
     init(target: SimTarget) {
         self.target = target
@@ -19,6 +20,12 @@ final class Framebuffer: @unchecked Sendable {
     func surface() throws -> IOSurfaceRef {
         guard let io = ObjC.object(target.device, "io") else {
             throw PrivateAPI.missing("SimDevice.io")
+        }
+        // A new headless session can start with an empty port cache. Refresh
+        // before discovery, then reuse the cache while the display is healthy.
+        if needsPortRefresh, let refresh = ObjC.method(io, "updateIOPorts") {
+            typealias RefreshPorts = @convention(c) (AnyObject, Selector) -> Void
+            unsafeBitCast(refresh.0, to: RefreshPorts.self)(io, refresh.1)
         }
         guard let ports = ObjC.object(io, "ioPorts") as? [AnyObject] else {
             throw PrivateAPI.missing("SimDeviceIOClient.ioPorts")
@@ -34,26 +41,33 @@ final class Framebuffer: @unchecked Sendable {
             for key in ["framebufferSurface", "ioSurface"] {
                 // The getter returns an IOSurfaceRef (a CF object); check its type before using it.
                 if let obj = ObjC.object(descriptor, key), CFGetTypeID(obj) == IOSurfaceGetTypeID() {
+                    needsPortRefresh = false
                     return unsafeBitCast(obj, to: IOSurfaceRef.self)
                 }
             }
         }
-        throw BackendError.failed("the simulator has no display surface yet (is it booted?)")
+        // A headless, booted simulator may have a working screen before the private
+        // IOSurface appears. Let RealSimulatorBackend take a public simctl screenshot
+        // for this frame. The next request will try the private surface again.
+        needsPortRefresh = true
+        throw BackendError.unavailable("the simulator has no display surface yet")
     }
 
     func capture(_ request: FrameRequest) throws -> Frame {
         lock.lock()
         defer { lock.unlock() }
         let s = try surface()
-        IOSurfaceLock(s, .readOnly, nil)
+        guard IOSurfaceLock(s, .readOnly, nil) == 0 else {
+            throw BackendError.unavailable("could not lock the simulator display")
+        }
         defer { IOSurfaceUnlock(s, .readOnly, nil) }
         let image = CIImage(ioSurface: s)
         guard let cg = context.createCGImage(image, from: image.extent) else {
-            throw BackendError.failed("could not read the simulator display")
+            throw BackendError.unavailable("could not read the simulator display")
         }
         let out = Framebuffer.downscaled(cg, maxWidth: request.maxWidth)
         guard let data = Framebuffer.encode(out, format: request.format, quality: request.quality) else {
-            throw BackendError.failed("could not encode the frame")
+            throw BackendError.unavailable("could not encode the frame")
         }
         return Frame(data: data, format: request.format, width: cg.width, height: cg.height)
     }

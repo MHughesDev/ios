@@ -155,7 +155,18 @@ public struct SystemCommandRunner: CommandRunner {
         killer.cancel()
         group.wait()
         if timedOut.isSet {
-            throw BackendError.failed("\((arguments.first).map { "\($0) " } ?? "")timed out after \(Int(timeout)) s")
+            // Only include the command name. Arguments can contain private paths,
+            // pasted content, notification JSON and URLs.
+            var command = arguments.first ?? "command"
+            if arguments.count > 3, arguments.prefix(2).elementsEqual(["simctl", "--set"]) {
+                command += " " + arguments[3]
+                if arguments[3] == "list", arguments.count == 6,
+                    ["devices", "devicetypes", "runtimes"].contains(arguments[5])
+                {
+                    command += " " + arguments[5]
+                }
+            }
+            throw BackendError.failed("\(command) timed out after \(Int(timeout)) s")
         }
         return CommandResult(exitCode: process.terminationStatus, stdout: outBuffer.data, stderr: errBuffer.data)
     }

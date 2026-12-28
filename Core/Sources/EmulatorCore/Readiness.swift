@@ -29,10 +29,14 @@ public struct Readiness: Equatable, Sendable {
     /// Why the next stage is not up yet, when the backend knows (for example that the runner process exited).
     public var detail: String?
 
-    public init(stage: Stage, runnerRequired: Bool = false, detail: String? = nil) {
+    /// An exited test session cannot become ready by waiting longer.
+    public var runnerExited: Bool
+
+    public init(stage: Stage, runnerRequired: Bool = false, detail: String? = nil, runnerExited: Bool = false) {
         self.stage = stage
         self.runnerRequired = runnerRequired
         self.detail = detail
+        self.runnerExited = runnerExited
     }
 
     /// The screen and input work.

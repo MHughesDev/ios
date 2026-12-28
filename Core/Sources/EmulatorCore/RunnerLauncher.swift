@@ -9,7 +9,7 @@ public protocol RunnerProbe: Sendable {
 }
 
 /// `POST http://127.0.0.1:<port>/rpc` with the bearer token and a `hello` request (`devicelab-guest/1` over loopback
-/// HTTP). Answering means an HTTP 200 whose body has a `result`.
+/// HTTP). Require an iOS hello response for the requested protocol before opening the bridge.
 public struct HTTPRunnerProbe: RunnerProbe {
     public init() {}
 
@@ -21,7 +21,7 @@ public struct HTTPRunnerProbe: RunnerProbe {
         request.setValue("Bearer \(endpoint.token)", forHTTPHeaderField: "Authorization")
         let body: [String: Any] = [
             "id": 1, "method": "hello",
-            "params": ["protocol": RunnerArtifact.protocolName, "token": endpoint.token],
+            "params": ["protocol": RunnerArtifact.protocolName],
         ]
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         let configuration = URLSessionConfiguration.ephemeral
@@ -30,19 +30,31 @@ public struct HTTPRunnerProbe: RunnerProbe {
         defer { session.invalidateAndCancel() }
         return await withCheckedContinuation { continuation in
             session.dataTask(with: request) { data, response, _ in
-                guard let http = response as? HTTPURLResponse, http.statusCode == 200, let data,
-                    let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                    object["result"] != nil
-                else { return continuation.resume(returning: false) }
-                continuation.resume(returning: true)
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200, let data else {
+                    return continuation.resume(returning: false)
+                }
+                continuation.resume(returning: Self.isRunnerHello(data))
             }.resume()
         }
+    }
+
+    static func isRunnerHello(_ data: Data) -> Bool {
+        guard let reply = try? JSONValue.decode(data),
+            reply["id"] == .int(1), reply["error"] == nil, let result = reply["result"],
+            result["protocol"] == .string(RunnerArtifact.protocolName),
+            let guest = result["guest"], guest["name"]?.stringValue != nil, guest["version"]?.stringValue != nil,
+            let os = result["os"], os["family"] == .string("ios"), os["version"]?.stringValue != nil,
+            let methods = result["capabilities"]?.arrayValue, methods.allSatisfy({ $0.stringValue != nil })
+        else { return false }
+        // The guest protocol always serves hello and health, even if omitted from this list.
+        return true
     }
 }
 
 /// How to start the UI runner in a booted simulator:
 ///
 ///     xcrun xcodebuild test-without-building -xctestrun <private copy> -destination id=<udid>
+///         -DVTSimulatorSetLocation=<set> -parallel-testing-enabled NO
 ///         -only-testing:RunnerUITests/DeviceLabRunnerTests/testServe
 ///
 /// The token and port go into a private copy of the `.xctestrun` (mode 0600, under the test target's
@@ -56,11 +68,15 @@ public struct RunnerLauncher: Sendable {
         self.runDirectory = runDirectory
     }
 
-    public func xcodebuildArguments(xctestrun: URL, udid: String) -> [String] {
-        [
+    /// Select the same set as simctl for this process only. XCTest must run on the
+    /// booted device itself so that the frames, touches and guest all share one screen.
+    public func xcodebuildArguments(xctestrun: URL, udid: String, deviceSet: URL? = nil) -> [String] {
+        var arguments = [
             "xcodebuild", "test-without-building", "-xctestrun", xctestrun.path, "-destination", "id=\(udid)",
-            "-only-testing:\(artifact.manifest.test)",
+            "-parallel-testing-enabled", "NO", "-only-testing:\(artifact.manifest.test)",
         ]
+        if let deviceSet { arguments.append("-DVTSimulatorSetLocation=\(deviceSet.path)") }
+        return arguments
     }
 
     /// Writes the private `.xctestrun` for one device and returns it.
