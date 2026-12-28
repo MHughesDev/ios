@@ -282,28 +282,36 @@ struct BiometricsPanel: View {
 
 struct ClipboardPanel: View {
     @EnvironmentObject private var model: ExtendedControlsModel
-    @State private var text = ""
 
     var body: some View {
-        PanelFrame(
+        let editor = model.session.editorID
+        let field = model.clipboardField
+        return PanelFrame(
             title: "Clipboard", summary: "Move text between the Mac's clipboard and the simulator's, in both directions.",
-            limits: "Text only, up to 1 MiB. The simulator may keep its own pasteboard separate from the Mac's until you send it here."
+            limits: "Text only, up to 1 MiB. Switching devices or closing Extended Controls clears this field."
         ) {
-            TextEditor(text: $text)
+            TextEditor(text: field)
+                .id(editor)
                 .font(.system(.body, design: .monospaced))
                 .frame(minHeight: 120)
                 .border(Color.secondary.opacity(0.4))
             HStack {
-                Button("Mac clipboard → field") { text = model.macClipboard ?? "" }
-                Button("Field → simulator") { model.writeClipboard(text) }
+                Button("Mac clipboard → field") { field.wrappedValue = model.macClipboard ?? "" }
+                Button("Field → simulator") {
+                    guard editor == model.session.editorID else { return }
+                    model.writeClipboard(field.wrappedValue)
+                }
             }
             HStack {
                 Button("Simulator → field") {
+                    guard editor == model.session.editorID else { return }
                     model.readClipboard()
                 }
-                Button("Field → Mac clipboard") { model.copyToMac(text) }
+                Button("Field → Mac clipboard") {
+                    guard editor == model.session.editorID else { return }
+                    model.copyToMac(field.wrappedValue)
+                }
             }
-            .onChange(of: model.clipboard) { _, new in if let new { text = new } }
         }
     }
 }
