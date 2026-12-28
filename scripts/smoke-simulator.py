@@ -201,6 +201,12 @@ def diagnose_runner(data):
             message = "Xcode rejected a runner command-line option."
         elif "xcodebuild exited" in reason:
             message = "The private xcodebuild session exited before an authenticated hello."
+        elif "the runner listener started" in reason:
+            message = "The runner reported ready but the authenticated hello did not complete."
+        elif "xctest started the runner test" in reason:
+            message = "XCTest started the runner test but it did not report listener readiness."
+        elif "waiting for xcode to start" in reason:
+            message = "Xcode had not reported starting the runner test by the readiness deadline."
         elif record.get("state") == "quarantined":
             message = "The simulator booted but the runner did not answer in time."
         else:

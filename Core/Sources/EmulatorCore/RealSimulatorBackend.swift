@@ -140,7 +140,21 @@ public actor RealSimulatorBackend: SimulatorBackend {
                 return Readiness(stage: .springBoard, runnerRequired: true, detail: "the runner session changed")
             }
             if runner.process.isRunning {
-                return Readiness(stage: answered ? .runner : .springBoard, runnerRequired: true)
+                if answered { return Readiness(stage: .runner, runnerRequired: true) }
+                // Surface the stage without copying raw logs, device paths or
+                // the runner's port and credentials into the device record.
+                let output = runner.process.outputTail
+                let detail: String
+                if output.contains("DEVICELAB_RUNNER_READY") {
+                    detail = "The runner listener started but the guest handshake did not complete."
+                } else if output.contains("testServe") && output.contains("started") {
+                    detail = "XCTest started the runner test but its listener has not reported ready."
+                } else if output.contains("destination specifier") || output.contains("Unable to find a device") {
+                    detail = "Xcode could not resolve the destination specifier in the private device set."
+                } else {
+                    detail = "Waiting for Xcode to start the automation test on the private simulator."
+                }
+                return Readiness(stage: .springBoard, runnerRequired: true, detail: detail)
             }
         }
         try? FileManager.default.removeItem(at: runner.xctestrun)

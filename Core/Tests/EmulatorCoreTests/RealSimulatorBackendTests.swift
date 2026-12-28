@@ -322,6 +322,10 @@ final class RealSimulatorBackendTests: XCTestCase {
         let quarantined = try await manager.start(created.id)
         XCTAssertEqual(quarantined.state, .quarantined)
         XCTAssertTrue(try XCTUnwrap(quarantined.lastError).contains("UI runner did not answer"))
+        let detail = try XCTUnwrap(quarantined.lastError)
+        XCTAssertTrue(detail.contains("handshake") || detail.contains("Waiting for Xcode"))
+        XCTAssertFalse(detail.contains("DEVICELAB_RUNNER_READY"))
+        XCTAssertFalse(detail.contains(try XCTUnwrap(probe.endpoints.first).token))
         // The screen still works on a quarantined device, and it can be stopped.
         _ = try await manager.frame(created.id)
         let unavailable = try await manager.runnerEndpoint(created.id)
