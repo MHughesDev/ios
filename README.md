@@ -84,6 +84,7 @@ The app cannot be built on Linux; CI builds it on a macOS runner.
 ```sh
 ios-emulator --version     # ios-emulator 0.1.0 devicelab-emu/1
 ios-emulator --protocols   # {"name":...,"protocols":["devicelab-emu/1"]}
+ios-emulator --check-bundled-runner   # check the packaged UI runner layout and print its version
 ios-emulator --headless --data-dir D   # serves devicelab-emu/1 on 127.0.0.1; token from DEVICELAB_EMU_TOKEN or --token-file; exits 2 without one
 ```
 
@@ -97,6 +98,11 @@ vendored in `Core/conformance/` (pinned SHA, `Core/scripts/fetch-conformance.sh`
 
 Devices are kept in `~/Library/Application Support/iOS Emulator/Devices`, one JSON file each
 (`IOS_EMULATOR_HOME` overrides the base directory).
+
+Only one headless process can use each data directory at a time. On restart it stops leftover
+DeviceLab simulators before reporting ready. It preserves standalone devices, guest tokens and
+simulator data. An interrupted creation or deletion appears as an error for explicit recovery.
+If two records share a simulator identifier, inspect the records before restarting the emulator.
 
 ## Extended controls
 
@@ -115,7 +121,7 @@ Nothing here opens Simulator.app.
 | Push notifications | Bundle id and a JSON payload | `push_notification` | `simctl push` with the payload in a private temporary file (removed at once). The payload needs an `aps` object and is at most 4096 bytes. The app must be installed (checked with `simctl get_app_container`), else `failed`. |
 | Privacy permissions | Service, grant, revoke or reset, per app | `set_permission` | `simctl privacy`. The services are simctl's (`all`, `calendar`, `contacts`, `contacts-limited`, `location`, `location-always`, `photos`, `photos-add`, `media-library`, `microphone`, `motion`, `reminders`, `siri`); camera and notifications are not among them. The app must be installed. |
 | Biometrics | Enrol, unenrol, matching, not matching | `biometric` (`enroll`, `unenroll`, `match`, `nonmatch`) | Face ID or Touch ID by model (`BiometricKind.forModel`: the iPhone SE, iPad mini and iPad Air have Touch ID, the rest Face ID). It runs `simctl spawn <udid> notifyutil` to set and post the Darwin notifications Simulator.app uses (`com.apple.BiometricKit.enrollmentChanged`, `com.apple.BiometricKit_Sim.pearl` or `.fingerTouch` `.match` / `.nomatch`). **These are not public API:** the names live in one place (`Controls/Controls.swift`, `BiometricNotifications`) and a notification nobody listens to still succeeds, so an Xcode that renames them shows up only in the real-Mac check. |
-| Clipboard | Mac to simulator and back | `clipboard_get`, `clipboard_set` | `simctl pbcopy` / `pbpaste`. Text only, at most 1 MiB; `clipboard_get` answers `{"text": null}` when the pasteboard holds no text. |
+| Clipboard | Mac to simulator and back | `clipboard_get`, `clipboard_set` | `simctl pbcopy` / `pbpaste`. UTF-8 text only, at most 1 MiB in either direction. Invalid or oversized reads fail without returning partial text. The encoded reply must also fit in one 4 MiB protocol message. `clipboard_get` answers `{"text": null}` when the pasteboard holds no text. |
 | Open URL | A URL field | `open_url` | `simctl openurl`. The URL needs a scheme. |
 
 Every request is checked against the vendored `controls.schema.json` before the device is looked at (`bad_params`);
@@ -204,8 +210,23 @@ SpringBoard. `RunnerEndpoint` (port and token) is what `guest_connect` hands to 
 
 The Core tests run `RealSimulatorBackend` through the real process runner against a scripted fake `xcrun`
 (`Core/Tests/EmulatorCoreTests/Fixtures/fake-xcrun`), so they run on Linux. The `app-macos` job additionally runs real
-`simctl` in a temporary private set and loads the private frameworks on the runner's Xcode. Booting a simulator,
-real frames and real taps are checked by a person on a Mac.
+`simctl` in a temporary private set and loads the private frameworks on the runner's Xcode. The live check also exercises boot, frames and input when explicitly selected.
+
+### Opt-in live simulator check
+
+On a Mac with Xcode and an installed iOS runtime, run `python3 scripts/smoke-simulator.py` from the checkout.
+It builds the headless CLI and boots a new private simulator through the same manager as the desktop
+window. It installs a tiny test app compiled
+locally for the simulator and requires its red screen to turn green after a real input event. It stops and
+deletes the simulator and checks two authenticated connections using DeviceLab's handshake before cleanup.
+On an unsupported host or with no available iOS
+runtime, the script prints SKIP and exits 77. A failed operation or timeout is a failure.
+
+To also test the automation runner, append `--runner /path/to/unpacked-runner` using a trusted runner build.
+That check uses the actual CLI to create a second private simulator, request a screen, check rejection of
+missing and invalid credentials, authenticate the guest, check health, stop, delete and reconnect. It can expose Xcode
+destination discovery problems. It does not move any simulator into the default set. The normal smoke check
+does not exercise the XCUITest runner, the packaged app window or the DeviceLab service.
 
 ## Releases
 

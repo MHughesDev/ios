@@ -102,6 +102,9 @@ enum RunnerFixture {
         for app in ["RunnerUITests-Runner.app", "RunnerHost.app"] {
             try FileManager.default.createDirectory(at: products.appendingPathComponent(app), withIntermediateDirectories: true)
         }
+        try FileManager.default.createDirectory(
+            at: products.appendingPathComponent("RunnerUITests-Runner.app/PlugIns/RunnerUITests.xctest"),
+            withIntermediateDirectories: true)
         let manifest = """
             {"name":"devicelab-ios-runner","version":"\(version)","protocol":"\(protocolName)","platform":"iphonesimulator",
              "min_ios":"17.0","xctestrun":"DeviceLabRunner.xctestrun","test":"RunnerUITests/DeviceLabRunnerTests/testServe"}

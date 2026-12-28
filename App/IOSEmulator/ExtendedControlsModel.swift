@@ -16,16 +16,31 @@ final class ExtendedControlsModel: ObservableObject {
         let biometric: BiometricKind
     }
 
-    struct Report: Equatable {
-        let message: String
-        let isError: Bool
-    }
+    typealias Report = ExtendedControlSession.Report
 
     @Published private(set) var targets: [Target] = []
-    @Published var selected: UUID?
-    @Published private(set) var result: Report?
-    @Published private(set) var busy = false
-    @Published private(set) var clipboard: String?
+    @Published private(set) var session = ExtendedControlSession()
+
+    var selected: UUID? {
+        get { session.deviceID }
+        set { session.select(newValue) }
+    }
+
+    var result: Report? {
+        get { session.report }
+        set { session.report = newValue }
+    }
+
+    var busy: Bool { session.pending != nil }
+
+    /// An old text editor may finish editing while SwiftUI replaces it.
+    var clipboardField: Binding<String> {
+        let editor = session.editorID
+        return Binding(
+            get: { self.session.editorID == editor ? self.session.clipboardText : "" },
+            set: { self.session.editClipboard($0, from: editor) })
+    }
+
     /// A route's waypoints as loaded from a GPX file.
     @Published private(set) var loadedRoute: [Coordinate] = []
     @Published private(set) var loadedRouteName: String?
@@ -57,34 +72,46 @@ final class ExtendedControlsModel: ObservableObject {
     func stopWatching() {
         refreshTask?.cancel()
         refreshTask = nil
+        targets = []
+        session = ExtendedControlSession()
     }
 
     func refresh() async {
         let records = ((try? await manager.devices()) ?? []).filter { $0.control == nil && $0.state == .running }
+        guard !Task.isCancelled else { return }
         targets = records.map {
             Target(
                 id: $0.id, name: $0.name, model: $0.spec.model.name,
                 biometric: BiometricKind.forModel($0.spec.model.identifier))
         }
         if let selected, !targets.contains(where: { $0.id == selected }) { self.selected = nil }
-        if selected == nil { selected = targets.first?.id }
+        if selected == nil, let first = targets.first { selected = first.id }
     }
 
-    /// Runs one control on the selected device and shows what happened. `work` returns a message for the success line.
-    func perform(_ what: String, _ work: @escaping (DeviceManager, UUID) async throws -> String?) {
-        guard let id = selected else {
-            result = Report(message: "Start a device first: there is none running.", isError: true)
+    private func perform(_ what: String, _ work: @escaping (DeviceManager, UUID) async throws -> String) {
+        run(what) { manager, id in
+            let message = try await work(manager, id)
+            return (message, nil)
+        }
+    }
+
+    /// A command already sent stays on its original device. Only the current
+    /// selection may update the clipboard, result or progress indicator.
+    private func run(
+        _ what: String, _ work: @escaping (DeviceManager, UUID) async throws -> (message: String, clipboard: String?)
+    ) {
+        guard selected != nil else {
+            result = Report(message: "Start a device first.", isError: true)
             return
         }
-        guard !busy else { return }
-        busy = true
+        guard let request = session.begin() else { return }
         Task {
-            defer { busy = false }
+            guard request == session.pending else { return }
             do {
-                let message = try await work(manager, id)
-                result = Report(message: message ?? "\(what): done.", isError: false)
+                let update = try await work(manager, request.deviceID)
+                session.finish(request, report: Report(message: update.message, isError: false), clipboard: update.clipboard)
             } catch {
-                result = Report(message: "\(what) failed: \(error)", isError: true)
+                session.finish(request, report: Report(message: "\(what) failed: \(error)", isError: true))
             }
         }
     }
@@ -215,10 +242,10 @@ final class ExtendedControlsModel: ObservableObject {
     }
 
     func readClipboard() {
-        perform("Read clipboard") { [weak self] manager, id in
+        run("Read clipboard") { manager, id in
             let text = try await manager.pasteboardText(id)
-            await MainActor.run { self?.clipboard = text }
-            return text == nil ? "The simulator's clipboard holds no text." : "Read \(text?.count ?? 0) characters."
+            let message = text.map { "Read \($0.count) characters." } ?? "The simulator's clipboard holds no text."
+            return (message, text ?? "")
         }
     }
 

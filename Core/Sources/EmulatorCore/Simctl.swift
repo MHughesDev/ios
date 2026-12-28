@@ -40,6 +40,10 @@ public struct Simctl: Sendable {
     }
 
     static func error(for result: CommandResult, command: String, udid: String?) -> BackendError {
+        // A failed copy or paste can echo the supplied text or a partial read on either stream.
+        if command == "pbcopy" || command == "pbpaste" {
+            return .failed("simctl \(command) failed (exit \(result.exitCode)).")
+        }
         let text = result.err + result.out
         let lower = text.lowercased()
         if result.exitCode == 127 || lower.contains("unable to find utility") || lower.contains("invalid active developer path") {
@@ -58,17 +62,19 @@ public struct Simctl: Sendable {
     // MARK: Lists
 
     public func runtimes() async throws -> [SimctlRuntime] {
-        let result = try await run(["list", "-j", "runtimes"], timeout: 60)
+        // CoreSimulator can take more than a minute to initialize a fresh
+        // private set or mount a runtime after Xcode changes.
+        let result = try await run(["list", "-j", "runtimes"], timeout: 180)
         return try SimctlParser.runtimes(result.stdout)
     }
 
     public func deviceTypes() async throws -> [SimctlDeviceType] {
-        let result = try await run(["list", "-j", "devicetypes"], timeout: 60)
+        let result = try await run(["list", "-j", "devicetypes"], timeout: 180)
         return try SimctlParser.deviceTypes(result.stdout)
     }
 
     public func devices() async throws -> [SimctlDevice] {
-        let result = try await run(["list", "-j", "devices"], timeout: 60)
+        let result = try await run(["list", "-j", "devices"], timeout: 180)
         return try SimctlParser.devices(result.stdout)
     }
 
@@ -138,7 +144,10 @@ public struct Simctl: Sendable {
 
     public func launch(bundleID: String, udid: String) async throws {
         try BundleIdentifier.validate(bundleID)
-        try await run(["launch", udid, bundleID], timeout: 60, udid: udid)
+        // The first launch of a freshly installed app can still be waiting
+        // for system services after a cold boot. Give it the install budget
+        // and avoid issuing a duplicate launch.
+        try await run(["launch", udid, bundleID], timeout: 180, udid: udid)
     }
 
     public func terminate(bundleID: String, udid: String) async throws {
@@ -162,8 +171,16 @@ public struct Simctl: Sendable {
     }
 
     public func springBoardIsUp(_ udid: String) async throws -> Bool {
-        let result = try await run(["spawn", udid, "launchctl", "list"], timeout: 20, udid: udid) { _ in true }
-        return result.exitCode == 0 && result.out.lowercased().contains("com.apple.springboard")
+        // A cold device can report Booted before launchd responds. DeviceManager
+        // polls until its readiness deadline. Never infer readiness from a timeout.
+        do {
+            let result = try await run(["spawn", udid, "launchctl", "list"], timeout: 30, udid: udid) { _ in true }
+            return result.exitCode == 0 && result.out.lowercased().contains("com.apple.springboard")
+        } catch BackendError.failed {
+            // CommandRunner reports a timed-out process as failed. A missing
+            // executable or developer tool remains an unavailable error.
+            return false
+        }
     }
 
     /// The screen through `simctl io screenshot`: public and slow (a few frames a second). The fallback when the

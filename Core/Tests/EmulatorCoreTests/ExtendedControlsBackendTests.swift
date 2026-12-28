@@ -184,6 +184,46 @@ final class ExtendedControlsBackendTests: XCTestCase {
         XCTAssertEqual(lab.calls("pbpaste"), [[lab.udid], [lab.udid]])
     }
 
+    func testClipboardSizeIsInUTF8BytesAndReadsAreNeverTruncated() async throws {
+        let lab = try await lab()
+        let limit = String(repeating: "é", count: Clipboard.maxBytes / 2)
+        try await lab.manager.pasteboard(lab.id, text: limit)
+        let copied = try await lab.manager.pasteboardText(lab.id)
+        XCTAssertEqual(copied?.utf8.count, Clipboard.maxBytes)
+        do {
+            try await lab.manager.pasteboard(lab.id, text: limit + "x")
+            XCTFail("oversized clipboard write succeeded")
+        } catch let error as BackendError {
+            XCTAssertEqual(error, .failed("Clipboard text exceeds 1 MiB."))
+        }
+        XCTAssertEqual(lab.calls("pbcopy").count, 1)
+        let path = lab.fake.directory.appendingPathComponent("extra/\(lab.udid).pasteboard")
+        for data in [Data(repeating: 65, count: Clipboard.maxBytes * 2), Data([0xff])] {
+            try data.write(to: path)
+            do {
+                _ = try await lab.manager.pasteboardText(lab.id)
+                XCTFail("invalid clipboard read succeeded")
+            } catch is BackendError {}
+        }
+    }
+
+    func testClipboardFailuresDoNotReflectProcessOutput() {
+        let result = CommandResult(exitCode: 1, stdout: Data("partial read".utf8), stderr: Data("private".utf8))
+        for command in ["pbpaste", "pbcopy"] {
+            XCTAssertEqual(Simctl.error(for: result, command: command, udid: nil),
+                           .failed("simctl \(command) failed (exit 1)."))
+        }
+    }
+
+    func testClipboardResponseMustFitAfterJSONEscaping() throws {
+        let value = String(repeating: "\u{0001}", count: Clipboard.maxBytes)
+        let line = ControlConnection.responseLine(["id": 42, "result": ["text": .string(value)]])
+        let reply = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(line)) as? [String: Any])
+        XCTAssertEqual(reply["id"] as? Int, 42)
+        XCTAssertNil(reply["result"])
+        XCTAssertEqual((reply["error"] as? [String: Any])?["code"] as? String, "failed")
+    }
+
     // MARK: Biometrics
 
     func testBiometricsOnAFaceIDModel() async throws {

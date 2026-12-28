@@ -17,8 +17,11 @@ public actor RealSimulatorBackend: SimulatorBackend {
     }
 
     private struct RunningRunner {
-        var endpoint: RunnerEndpoint
-        var process: any RunningProcess
+        let id = UUID()
+        let endpoint: RunnerEndpoint
+        let process: any RunningProcess
+        let xctestrun: URL
+        var answered = false
     }
 
     private let simctl: Simctl
@@ -131,36 +134,76 @@ public actor RealSimulatorBackend: SimulatorBackend {
         guard let runner = runners[udid] else {
             return Readiness(stage: .springBoard, runnerRequired: true, detail: "the UI runner was not started")
         }
-        guard runner.process.isRunning else {
-            let tail = runner.process.outputTail
-            return Readiness(
-                stage: .springBoard, runnerRequired: true,
-                detail: "xcodebuild exited" + (tail.isEmpty ? "" : ":\n\(tail)"))
+        if runner.process.isRunning {
+            let answered = await probeRunner(udid: udid, runner: runner, probe: setup.probe)
+            guard runners[udid]?.id == runner.id else {
+                return Readiness(stage: .springBoard, runnerRequired: true, detail: "the runner session changed")
+            }
+            if runner.process.isRunning {
+                if answered { return Readiness(stage: .runner, runnerRequired: true) }
+                // Surface the stage without copying raw logs, device paths or
+                // the runner's port and credentials into the device record.
+                let output = runner.process.outputTail
+                let detail: String
+                if output.contains("DEVICELAB_RUNNER_READY") {
+                    detail = "The runner listener started but the guest handshake did not complete."
+                } else if output.contains("testServe") && output.contains("started") {
+                    detail = "XCTest started the runner test but its listener has not reported ready."
+                } else if output.contains("destination specifier") || output.contains("Unable to find a device") {
+                    detail = "Xcode could not resolve the destination specifier in the private device set."
+                } else {
+                    detail = "Waiting for Xcode to start the automation test on the private simulator."
+                }
+                return Readiness(stage: .springBoard, runnerRequired: true, detail: detail)
+            }
         }
-        if await setup.probe.isAnswering(runner.endpoint) { return Readiness(stage: .runner, runnerRequired: true) }
-        return Readiness(stage: .springBoard, runnerRequired: true)
+        try? FileManager.default.removeItem(at: runner.xctestrun)
+        let tail = runner.process.outputTail.replacingOccurrences(of: runner.endpoint.token, with: "[redacted]")
+        return Readiness(
+            stage: .springBoard, runnerRequired: true,
+            detail: "xcodebuild exited for the private device set" + (tail.isEmpty ? "" : ":\n\(tail)"),
+            runnerExited: true)
     }
 
-    public func runnerEndpoint(udid: String) async -> RunnerEndpoint? { runners[udid]?.endpoint }
+    private func probeRunner(udid: String, runner: RunningRunner, probe: any RunnerProbe) async -> Bool {
+        let answered = await probe.isAnswering(runner.endpoint)
+        // A concurrent stop or restart must never authorize the replacement session.
+        guard runners[udid]?.id == runner.id else { return false }
+        runners[udid]?.answered = answered
+        return answered
+    }
 
-    /// Installs the runner's `.app` bundles, then starts its long-running test session. The session ends with
-    /// `shutdown`, `erase` or `delete`, or if `xcodebuild` is killed.
-    ///
-    /// Risk (runner/README.md, "Device sets"): `xcodebuild -destination id=` resolves devices in CoreSimulator's
-    /// default set, so it may not find a simulator in the private set. Then `xcodebuild` exits at once and
-    /// `readiness` reports its output, and the device is quarantined.
+    public func runnerEndpoint(udid: String) async -> RunnerEndpoint? {
+        guard let runner = runners[udid], let setup = runnerSetup, runner.process.isRunning else { return nil }
+        if !runner.answered {
+            // A slow runner may become available after quarantine.
+            guard await probeRunner(udid: udid, runner: runner, probe: setup.probe) else { return nil }
+        }
+        guard runners[udid]?.id == runner.id, runner.process.isRunning else { return nil }
+        return runner.endpoint
+    }
+
+    /// Launch in the private set only. An unsupported Xcode can reject this destination,
+    /// in which case readiness records the failure and screen access stays available.
     private func startRunner(udid: String, setup: RunnerSetup, token: String?) async throws {
         stopRunner(udid)
         for app in try setup.launcher.artifact.apps() { try await simctl.install(app: app, udid: udid) }
         let endpoint = RunnerEndpoint(port: try LoopbackPort.free(), token: token ?? RunnerToken.make())
         let xctestrun = try setup.launcher.writePrivateXCTestRun(udid: udid, endpoint: endpoint)
-        let process = try commandRunner.start(
-            xcrun, arguments: setup.launcher.xcodebuildArguments(xctestrun: xctestrun, udid: udid), environment: nil)
-        runners[udid] = RunningRunner(endpoint: endpoint, process: process)
+        let arguments = setup.launcher.xcodebuildArguments(xctestrun: xctestrun, udid: udid, deviceSet: deviceSet)
+        do {
+            let process = try commandRunner.start(xcrun, arguments: arguments, environment: nil)
+            runners[udid] = RunningRunner(endpoint: endpoint, process: process, xctestrun: xctestrun)
+        } catch {
+            try? FileManager.default.removeItem(at: xctestrun)
+            throw error
+        }
     }
 
     private func stopRunner(_ udid: String) {
-        runners.removeValue(forKey: udid)?.process.terminate()
+        guard let runner = runners.removeValue(forKey: udid) else { return }
+        runner.process.terminate()
+        try? FileManager.default.removeItem(at: runner.xctestrun)
     }
 
     // MARK: Apps

@@ -5,23 +5,70 @@ import SwiftUI
 /// A transparent view over the screen that turns the mouse into touch, the trackpad's scroll into a finger drag and
 /// the hardware keyboard into HID keys. It covers only the screen, so dragging the bezel still moves the window.
 struct ScreenInput: NSViewRepresentable {
-    let controller: PhoneController
+    @ObservedObject var controller: PhoneController
 
     func makeNSView(context: Context) -> InputView {
         let view = InputView()
-        view.controller = controller
+        view.bind(controller)
         return view
     }
 
-    func updateNSView(_ view: InputView, context: Context) { view.controller = controller }
+    func updateNSView(_ view: InputView, context: Context) { view.bind(controller) }
 }
 
 final class InputView: NSView {
-    weak var controller: PhoneController?
+    private weak var controller: PhoneController?
     private var drag: ScrollDragSynthesizer?
     private var liftTask: DispatchWorkItem?
     private var modifiers: NSEvent.ModifierFlags = []
-    private var pressedKeys: Set<UInt32> = []
+    private var session = PhoneInputSession()
+
+    func bind(_ next: PhoneController) {
+        if controller !== next || !next.canInteract || (session.deviceID != nil && session.deviceID != next.deviceID) {
+            releaseInput()
+        }
+        controller = next
+    }
+
+    private func send(_ event: PhoneInputSession.Event) {
+        guard let controller else { return }
+        bind(controller)
+        guard controller.canInteract, let id = controller.deviceID, session.accept(event, on: id) else { return }
+        controller.sendScreenInput(event, to: id)
+    }
+
+    private func touch(_ phase: TouchPhase, at point: PhonePoint, drawn: PhoneSize) {
+        guard let controller else { return }
+        let fractions = TouchMapper.fractions(point: point, drawn: drawn, orientation: controller.orientation)
+        send(.touch(phase, fractions))
+    }
+
+    private func releaseInput() {
+        liftTask?.cancel()
+        liftTask = nil
+        drag = nil
+        modifiers = []
+        guard let held = session.release() else { return }
+        for event in held.events { controller?.sendScreenInput(event, to: held.deviceID) }
+    }
+
+    @objc private func windowLostFocus(_ notification: Notification) { releaseInput() }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        releaseInput()
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window)
+        if let newWindow {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(windowLostFocus(_:)), name: NSWindow.didResignKeyNotification, object: newWindow)
+        }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
+    override func resignFirstResponder() -> Bool {
+        guard super.resignFirstResponder() else { return false }
+        releaseInput()
+        return true
+    }
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -47,37 +94,43 @@ final class InputView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        controller?.touch(.down, at: point(event), drawn: drawn)
+        lift()
+        touch(.down, at: point(event), drawn: drawn)
     }
 
-    override func mouseDragged(with event: NSEvent) { controller?.touch(.move, at: point(event), drawn: drawn) }
-    override func mouseUp(with event: NSEvent) { controller?.touch(.up, at: point(event), drawn: drawn) }
+    override func mouseDragged(with event: NSEvent) { touch(.move, at: point(event), drawn: drawn) }
+    override func mouseUp(with event: NSEvent) { touch(.up, at: point(event), drawn: drawn) }
 
     // MARK: Scroll to drag
 
     override func scrollWheel(with event: NSEvent) {
         guard let controller else { return }
+        bind(controller)
+        guard controller.canInteract, !session.isTouching || drag != nil else { return }
         let size = drawn
         // A wheel mouse has no phases: one short drag per notch.
         if event.phase.isEmpty && event.momentumPhase.isEmpty {
+            lift()
             var d = ScrollDragSynthesizer(start: point(event), bounds: size)
-            controller.touch(.down, at: d.start, drawn: size)
+            touch(.down, at: d.start, drawn: size)
             let scale = event.hasPreciseScrollingDeltas ? 1.0 : 10.0
             let end = d.scroll(dx: Double(event.scrollingDeltaX) * scale, dy: Double(event.scrollingDeltaY) * scale)
-            controller.touch(.move, at: end, drawn: size)
-            controller.touch(.up, at: end, drawn: size)
+            touch(.move, at: end, drawn: size)
+            touch(.up, at: end, drawn: size)
             return
         }
         if event.phase.contains(.mayBegin) { return }
         liftTask?.cancel()
         if drag == nil {
+            // A previous view's momentum cannot start a drag on this device.
+            guard event.phase.contains(.began) else { return }
             let start = point(event)
             drag = ScrollDragSynthesizer(start: start, bounds: size)
-            controller.touch(.down, at: start, drawn: size)
+            touch(.down, at: start, drawn: size)
         }
         let p = drag?.scroll(dx: Double(event.scrollingDeltaX), dy: Double(event.scrollingDeltaY))
         if let p, event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 {
-            controller.touch(.move, at: p, drawn: size)
+            touch(.move, at: p, drawn: size)
         }
         if event.momentumPhase.contains(.ended) || event.momentumPhase.contains(.cancelled) {
             lift()
@@ -90,8 +143,10 @@ final class InputView: NSView {
     }
 
     private func lift() {
+        liftTask?.cancel()
+        liftTask = nil
         guard let end = drag?.current else { return }
-        controller?.touch(.up, at: end, drawn: drawn)
+        touch(.up, at: end, drawn: drawn)
         drag = nil
     }
 
@@ -104,16 +159,14 @@ final class InputView: NSView {
         }
         if event.modifierFlags.contains(.command) { return super.keyDown(with: event) }
         guard !event.isARepeat, let usage = HIDKeyMap.usage(forMacKeyCode: event.keyCode) else { return }
-        pressedKeys.insert(usage)
-        controller?.key(usage: usage, down: true)
+        send(.key(usage, true))
     }
 
     override func keyUp(with event: NSEvent) {
         // Escape can restore a different input view before key-up. Only release
         // keys whose down event was actually delivered by this view.
-        guard let usage = HIDKeyMap.usage(forMacKeyCode: event.keyCode),
-              pressedKeys.remove(usage) != nil else { return }
-        controller?.key(usage: usage, down: false)
+        guard let usage = HIDKeyMap.usage(forMacKeyCode: event.keyCode) else { return }
+        send(.key(usage, false))
     }
 
     /// Shift, control and option arrive as flag changes. Command stays with the Mac's menus.
@@ -122,7 +175,7 @@ final class InputView: NSView {
         for (mask, usage) in HIDKeyMap.modifiers where mask != NSEvent.ModifierFlags.command.rawValue {
             let flag = NSEvent.ModifierFlags(rawValue: mask)
             if now.contains(flag) != modifiers.contains(flag) {
-                controller?.key(usage: usage, down: now.contains(flag))
+                send(.key(usage, now.contains(flag)))
             }
         }
         modifiers = now

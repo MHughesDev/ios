@@ -58,11 +58,15 @@ actor FakeEmulatorBackend: SimulatorBackend {
         runners.removeValue(forKey: udid)?.close()
     }
 
-    func erase(udid: String) async throws { try check(udid) }
+    func erase(udid: String) async throws {
+        try check(udid)
+        pasteboards[udid] = nil
+    }
 
     func delete(udid: String) async throws {
         try check(udid)
         specs[udid] = nil
+        pasteboards[udid] = nil
         booted.remove(udid)
         runners.removeValue(forKey: udid)?.close()
     }
@@ -116,9 +120,19 @@ actor FakeEmulatorBackend: SimulatorBackend {
         pasteboards[udid] = text
     }
 
+    private var onRead: (@Sendable () async throws -> Void)?
+
+    func duringNextClipboardRead(_ action: @escaping @Sendable () async throws -> Void) {
+        onRead = action
+    }
+
     func pasteboardText(udid: String) async throws -> String? {
         try check(udid)
-        return pasteboards[udid]
+        let value = pasteboards[udid]
+        let action = onRead
+        onRead = nil
+        try await action?()
+        return value
     }
 
     // The extended controls: recorded as text. The apps that are installed are the system's (com.apple.*).

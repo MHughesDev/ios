@@ -67,31 +67,34 @@ with a `DEVICELAB_RUNNER:` message.
 
 If a required variable is missing or wrong, the test fails at once and says which one.
 
-### Device sets: a known risk for DL-13
+### Device sets
 
-DeviceLab puts every simulator in its own device set (`simctl --set <data_dir>/set`), so its devices never mix with
-the user's. As far as is known, `xcodebuild` cannot do this:
+The emulator creates devices in a private directory with `simctl --set`. The launcher passes that same directory to
+`xcodebuild test-without-building` via `-DVTSimulatorSetLocation=<path>` and uses the exact booted UDID with
+`-parallel-testing-enabled NO`. This argument applies to one process. The emulator never redirects the user's device
+directory, changes Xcode preferences or retries in the default set.
 
-- `-destination id=<udid>` resolves devices through CoreSimulator's **default** device set
-  (`~/Library/Developer/CoreSimulator/Devices`). No documented `xcodebuild` option or environment variable points it
-  at another set.
-- `SIMCTL_CHILD_*` only passes environment variables into processes that `simctl` launches. `xcodebuild` uses no
-  `simctl` to find its destination, so these do not help.
-- `DEVELOPER_DIR` chooses the Xcode, not the device set.
-- Launching the runner app directly (`simctl --set … launch`) does not work either. XCUITest needs the test session
-  that `xcodebuild` sets up with `testmanagerd`.
+Destination resolution depends on the Xcode version. The argument is undocumented and needs a live check on each
+supported Xcode. A rejected destination leaves the screen usable and the runner unavailable. The guest bridge
+requires a live test process and an authenticated iOS `devicelab-guest/1` hello. A successful boot alone cannot
+establish runner support.
 
-This has not been tested on a Mac. DL-13 should check it on the pinned Xcode first: boot a device in a private set,
-then run the command above. If `xcodebuild` cannot find the destination, these are the options, and none is decided
-here:
+On a Mac with Xcode and an installed iOS runtime, run the following from the repository root.
 
-1. Run the test session without `xcodebuild`, the way `idb` does it (`idb_companion --device-set-path`, built on
-   the private XCTestBootstrap framework). That would be a new dependency, or new code, for DeviceLab, and needs an
-   ADR.
-2. Create the runner-enabled simulators in the default set, which gives up the isolation. Not recommended.
+```sh
+version=$(tr -d '[:space:]' < runner/VERSION)
+runner/scripts/build-release.sh "$version"
+python3 scripts/smoke-simulator.py --runner "runner/build/stage/devicelab-ios-runner-${version}-iphonesimulator"
+```
 
-The archive works either way. It holds the standard `.xctestrun` layout, with `RunnerUITests-Runner.app` (which has
-`PlugIns/RunnerUITests.xctest` inside) and `RunnerHost.app`, which is what any XCTest driver needs.
+The headless check drives the same control calls as DeviceLab. It waits for creation and asynchronous startup,
+checks the screen's health and frame endpoint, requests the guest bridge, requires HTTP 401 for missing and incorrect bearer tokens,
+and verifies the authenticated guest's name, version and health. It stops and deletes the device and reconnects
+to check the list is empty.
+
+The **Check** workflow's `live_runner` option runs the same check. It includes the standalone smoke test and a second
+disposable simulator for the runner. A missing runtime skips the check (script exit 77). A rejected destination or
+missing hello fails the check. No runtime is installed and the runner archive stays on the build machine.
 
 ## Protocol (`devicelab-guest/1` over loopback HTTP)
 
@@ -219,17 +222,15 @@ The **Runner release** workflow (`.github/workflows/runner-release.yml`) builds 
 3. The workflow refuses a version that is not `MAJOR.MINOR.PATCH` or differs from `VERSION`. It then runs
    `swift test` on `GuestProtocol` and the verifier's tests, runs `scripts/build-release.sh <version>`, checks the
    archive with `scripts/verify-release.py` and `shasum -a 256 -c`, and smoke-tests it (below).
-4. It creates the GitHub release `runner-v<version>` with the zip and its `.sha256` attached. The release notes and
-   the run's summary show the asset url and the sha256. Re-running the workflow for a version that already has a
-   release replaces its two assets (`gh release upload --clobber`), which changes the sha256: do that only before
-   the app release bundles it.
+4. A successful smoke test allows the workflow to create the GitHub release `runner-v<version>` and attach the
+   zip and its `.sha256`. The tag must point to the tested commit. An existing release keeps its original files.
+   Use a new version to distribute changes.
 
-The smoke test boots an iPhone simulator from the runner image's default device set, unpacks the archive, starts it
-the way DeviceLab does (`xcodebuild test-without-building` with the `TEST_RUNNER_` variables), and checks that
-`hello` answers with `devicelab-guest/1` and the release version, that `health` is ok, and that a request without
-the token gets HTTP 401. It is `continue-on-error: true` until it has passed on a hosted runner: a failure leaves a
-warning, is named in the release notes, and keeps the `xcodebuild` log as the `runner-smoke-log` artifact, but does
-not block the release. Read it before an app release bundles that archive.
+The smoke test unpacks the verified archive, boots an iPhone simulator on the hosted Mac and runs
+`xcodebuild test-without-building` with parallel testing disabled. It checks the runner identity, version and
+protocol, calls `health`, and requires HTTP 401 for missing and incorrect bearer credentials. A timeout, failed
+check or early Xcode exit stops publication. The build log may contain test environment variables, so the
+workflow reports the failing check and discards the raw log.
 
 ### Release assets
 
@@ -293,4 +294,4 @@ None of the following has run. It needs a Mac with Xcode:
 - `XCUIElementSnapshot.hasFocus` on iOS, the screen geometry from `UIScreen.main` in the runner process, and
   whether coordinates stay correct in landscape.
 - Finding the foreground app (see [Protocol](#protocol-devicelab-guest1-over-loopback-http)).
-- Running against a device in a private device set (see [Device sets](#device-sets-a-known-risk-for-dl-13)).
+- Running against a device in a private device set (see [Device sets](#device-sets)).

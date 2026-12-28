@@ -123,6 +123,14 @@ public final class TCPStream: @unchecked Sendable {
         return result > 0
     }
 
+    /// Wake a worker blocked on this socket. The worker still owns the descriptor
+    /// until it leaves its poll/read/write loop and calls close().
+    func interrupt() {
+        lock.lock()
+        defer { lock.unlock() }
+        if !closed { shutdown(fd, Int32(SHUT_RDWR)) }
+    }
+
     public func close() {
         lock.lock()
         defer { lock.unlock() }

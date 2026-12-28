@@ -22,13 +22,14 @@ public enum EmulatorCommand: Equatable, Sendable {
     case help
     /// `--protocols`: one JSON line and exit 0.
     case protocols
+    case checkBundledRunner
     case headless(HeadlessOptions)
     /// Bad arguments: the message to print before the usage (exit status 2).
     case usageError(String)
 
     public static let usage = """
         usage: ios-emulator --headless [--data-dir DIR] [--token-file PATH] [--port N]
-               ios-emulator --protocols | --version | --help
+               ios-emulator --protocols | --check-bundled-runner | --version | --help
 
           --headless      run without a window, for DeviceLab: serves \(EmulatorControlProtocol.name) on 127.0.0.1
           --data-dir DIR  keep the devices in DIR (DeviceLab always passes it)
@@ -36,6 +37,7 @@ public enum EmulatorCommand: Equatable, Sendable {
                           (never from the command line)
           --port N        listen on port N (default: a free one; the ready line says which)
           --protocols     print the protocols this build speaks, as one JSON line, and exit
+          --check-bundled-runner  check the embedded UI runner and print its version without starting a device
           --version       print the version and exit
           --help          print this help and exit
 
@@ -45,6 +47,7 @@ public enum EmulatorCommand: Equatable, Sendable {
     public static func parse(_ arguments: [String]) -> EmulatorCommand {
         var headless = false
         var protocols = false
+        var bundledRunner = false
         var version = false
         var help = false
         var options = HeadlessOptions()
@@ -68,6 +71,9 @@ public enum EmulatorCommand: Equatable, Sendable {
             switch argument {
             case "--headless": headless = true
             case "--protocols": protocols = true
+            case "--check-bundled-runner":
+                guard inline == nil else { return .usageError("--check-bundled-runner takes no value") }
+                bundledRunner = true
             case "--version", "-V": version = true
             case "--help", "-h": help = true
             case "--data-dir":
@@ -87,7 +93,7 @@ public enum EmulatorCommand: Equatable, Sendable {
                 return .usageError("unknown option \(argument)")
             }
         }
-        let modes = [headless, protocols, version, help].filter { $0 }.count
+        let modes = [headless, protocols, bundledRunner, version, help].filter { $0 }.count
         if arguments.isEmpty { return .usageError("no option given") }
         if modes != 1 { return .usageError("give one option") }
         if !headless, options != HeadlessOptions() {
@@ -96,6 +102,7 @@ public enum EmulatorCommand: Equatable, Sendable {
         if version { return .version }
         if help { return .help }
         if protocols { return .protocols }
+        if bundledRunner { return .checkBundledRunner }
         return .headless(options)
     }
 

@@ -51,7 +51,8 @@ public enum HeadlessLauncher {
                 throw LaunchFailure(LaunchStatus.cannotStart, "Cannot read the token file \(path).")
             }
             var text = String(decoding: data, as: UTF8.self)
-            if text.hasSuffix("\r\n") { text.removeLast(2) } else if text.hasSuffix("\n") { text.removeLast() }
+            // Swift treats CRLF as one Character, just like LF.
+            if text.last == "\r\n" || text.last == "\n" { text.removeLast() }
             token = text
         }
         let allowed = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
@@ -102,10 +103,13 @@ public enum HeadlessLauncher {
             // Nothing the emulator starts (simctl, xcodebuild) may see the token.
             if scrubToken { unsetenv(tokenVariable) }
             let paths = try paths(options, environment: environment)
+            let ownership = try claimDirectory(paths.dataDirectory)
+            defer { try? ownership.close() }
             let manager = DeviceManager(store: DeviceStore(directory: paths.devices), backend: makeBackend(paths))
             let server = EmulatorControlServer(
                 manager: manager, configuration: .init(token: token, port: options.port ?? 0, mirrorLogs: true))
             do {
+                try await manager.recoverHeadlessDevices()
                 try await server.start()
             } catch let failure as ControlServerError {
                 throw LaunchFailure(LaunchStatus.cannotStart, "Cannot start the control endpoint: \(failure).")
@@ -126,6 +130,22 @@ public enum HeadlessLauncher {
         } catch {
             return LaunchStatus.cannotStart
         }
+    }
+
+    /// Only one headless process may recover and manage a given device set.
+    /// Closing the descriptor (even on a crash) releases an advisory lock.
+    /// Keep the lock file in place so all processes always lock the same inode.
+    static func claimDirectory(_ directory: URL) throws -> FileHandle {
+        let path = directory.appendingPathComponent(".headless.lock").path
+        let descriptor = open(path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else {
+            throw LaunchFailure(LaunchStatus.cannotStart, "Cannot open the headless directory lock.")
+        }
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            close(descriptor)
+            throw LaunchFailure(LaunchStatus.cannotStart, "Cannot lock the data directory. Another emulator may be running.")
+        }
+        return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     }
 
     /// End of file on standard input is how the emulator learns DeviceLab went away.

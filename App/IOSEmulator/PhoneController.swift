@@ -45,6 +45,7 @@ final class PhoneController: ObservableObject {
     private static let lastDeviceKey = "phone.lastDevice"
 
     var canInteract: Bool { !busy && (state == .running || state == .quarantined) }
+    private var screenID = UUID()
     private var frameTask: Task<Void, Never>?
     private var inputTask: Task<Void, Never>?
     private let input = AsyncStream<(UUID, InputEvent)>.makeStream()
@@ -170,6 +171,7 @@ final class PhoneController: ObservableObject {
     }
 
     private func clearFrame() {
+        screenID = UUID()
         frameTask?.cancel()
         frameTask = nil
         screenImage = nil
@@ -274,17 +276,13 @@ final class PhoneController: ObservableObject {
 
     // MARK: Input
 
-    func touch(_ phase: TouchPhase, at point: PhonePoint, drawn: PhoneSize) {
-        let f = TouchMapper.fractions(point: point, drawn: drawn, orientation: orientation)
-        enqueue(.touch(phase, f.x, f.y))
-    }
-
-    func key(usage: UInt32, down: Bool) { enqueue(.key(usage, down)) }
-
-    // An input queued for a previous device must never land on the new screen.
-    private func enqueue(_ event: InputEvent) {
-        guard let deviceID, canInteract else { return }
-        input.continuation.yield((deviceID, event))
+    /// A view can lose focus after the selection has changed. Always use
+    /// the input session's original ID, even for its final release events.
+    func sendScreenInput(_ event: PhoneInputSession.Event, to id: UUID) {
+        switch event {
+        case let .touch(phase, point): input.continuation.yield((id, .touch(phase, point.x, point.y)))
+        case let .key(usage, down): input.continuation.yield((id, .key(usage, down)))
+        }
     }
 
     private func deliver(_ event: InputEvent, to deviceID: UUID) async {
@@ -296,7 +294,7 @@ final class PhoneController: ObservableObject {
             case .button(let button, let down): try await manager.button(deviceID, button, down: down)
             }
         } catch {
-            show(String(describing: error))
+            if self.deviceID == deviceID { show(String(describing: error)) }
         }
     }
 
@@ -340,7 +338,7 @@ final class PhoneController: ObservableObject {
                 self?.input.continuation.yield((deviceID, .button(button, false)))
             }
         case .rotate(let clockwise): rotate(clockwise: clockwise)
-        case .screenshot: Task { await saveScreenshot() }
+        case .screenshot: saveScreenshot()
         case .shake:
             guard let manager, let deviceID else { return show("No device is running yet.") }
             Task { [weak self] in
@@ -400,20 +398,33 @@ final class PhoneController: ObservableObject {
         }
     }
 
-    /// Saves the screen at its full size as a PNG.
-    func saveScreenshot() async {
-        guard let manager, let deviceID else { return show("No device is running yet.") }
-        do {
-            let frame = try await manager.frame(deviceID, request: FrameRequest(format: .png, maxWidth: 0))
-            let panel = NSSavePanel()
-            panel.allowedContentTypes = [.png]
-            let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
-            panel.nameFieldStringValue = "iOS Screenshot \(stamp).png"
-            guard panel.runModal() == .OK, let url = panel.url else { return }
-            try frame.data.write(to: url)
-            show("Saved \(url.lastPathComponent)")
-        } catch {
-            show(String(describing: error))
+    private var screenshotTarget: PhoneScreenshotTarget? {
+        guard canInteract, let deviceID else { return nil }
+        return PhoneScreenshotTarget(deviceID: deviceID, screenID: screenID)
+    }
+
+    /// Bind the request before scheduling the task, while the original screen is still selected.
+    private func saveScreenshot() {
+        guard let manager, let target = screenshotTarget else { return show("No device is ready for a screenshot.") }
+        Task {
+            do {
+                let url = try await target.save(
+                    current: { self.screenshotTarget },
+                    capture: { id in
+                        let frame = try await manager.frame(id, request: FrameRequest(format: .png, maxWidth: 0))
+                        return frame.data
+                    },
+                    destination: {
+                        let panel = NSSavePanel()
+                        panel.allowedContentTypes = [.png]
+                        let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "-")
+                        panel.nameFieldStringValue = "iOS Screenshot \(stamp).png"
+                        return panel.runModal() == .OK ? panel.url : nil
+                    })
+                if let url, target.isCurrent(screenshotTarget) { show("Saved \(url.lastPathComponent)") }
+            } catch {
+                if target.isCurrent(screenshotTarget) { show(String(describing: error)) }
+            }
         }
     }
 
