@@ -139,10 +139,13 @@ public struct RunnerArtifact: Equatable, Sendable {
     public static func bundleResources(
         mainBundleResources: URL? = Bundle.main.resourceURL, executable: URL? = Bundle.main.executableURL
     ) -> URL? {
-        // A bare CLI can get its MacOS directory as the resource URL. Prefer the
-        // actual .app layout when the executable lives in one.
+        // Keep an explicitly provided resources directory. A bare headless
+        // executable can receive its own MacOS directory instead of Resources.
         guard let executable else { return mainBundleResources }
         let macOS = executable.resolvingSymlinksInPath().deletingLastPathComponent()
+        if let mainBundleResources, mainBundleResources.resolvingSymlinksInPath().path != macOS.path {
+            return mainBundleResources
+        }
         let contents = macOS.deletingLastPathComponent()
         guard macOS.lastPathComponent == "MacOS", contents.lastPathComponent == "Contents",
             contents.deletingLastPathComponent().pathExtension == "app"
