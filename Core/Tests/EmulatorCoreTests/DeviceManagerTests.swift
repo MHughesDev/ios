@@ -8,6 +8,43 @@ final class DeviceManagerTests: XCTestCase {
         return (DeviceManager(store: store, backend: backend), backend)
     }
 
+    func testClipboardIsIsolatedAndAnEraseClearsOnlyItsTarget() async throws {
+        let (manager, _) = try makeManager()
+        let a = try await manager.create(name: "A", spec: Fixtures.spec)
+        let b = try await manager.create(name: "B", spec: Fixtures.spec)
+        _ = try await manager.start(a.id)
+        _ = try await manager.start(b.id)
+        try await manager.pasteboard(a.id, text: "first")
+        let untouched = try await manager.pasteboardText(b.id)
+        XCTAssertNil(untouched)
+        try await manager.pasteboard(b.id, text: "second")
+        _ = try await manager.reset(a.id)
+        let erased = try await manager.pasteboardText(a.id)
+        let remaining = try await manager.pasteboardText(b.id)
+        XCTAssertNil(erased)
+        XCTAssertEqual(remaining, "second")
+    }
+
+    func testAReadThatCompletesAfterResetOfTheSameSimulatorIsDiscarded() async throws {
+        let backend = FakeEmulatorBackend(delayMilliseconds: 0)
+        let store = DeviceStore(directory: try Fixtures.temporaryDirectory())
+        let manager = DeviceManager(store: store, backend: backend)
+        let phone = try await manager.create(name: "A", spec: Fixtures.spec)
+        _ = try await manager.start(phone.id)
+        try await manager.pasteboard(phone.id, text: "old")
+        await backend.duringNextClipboardRead {
+            _ = try await manager.reset(phone.id)
+        }
+        do {
+            _ = try await manager.pasteboardText(phone.id)
+            XCTFail("A read from before the reset reached the caller")
+        } catch let error as BackendError {
+            XCTAssertEqual(error, .failed("The simulator changed during the read."))
+        }
+        let current = try await manager.pasteboardText(phone.id)
+        XCTAssertNil(current)
+    }
+
     func testOpenSwitchAndRecoverAfterHostRestart() async throws {
         let (manager, backend) = try makeManager()
         let a = try await manager.create(name: "A", spec: Fixtures.spec)

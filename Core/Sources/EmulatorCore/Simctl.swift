@@ -40,6 +40,10 @@ public struct Simctl: Sendable {
     }
 
     static func error(for result: CommandResult, command: String, udid: String?) -> BackendError {
+        // A failed copy or paste can echo the supplied text or a partial read on either stream.
+        if command == "pbcopy" || command == "pbpaste" {
+            return .failed("simctl \(command) failed (exit \(result.exitCode)).")
+        }
         let text = result.err + result.out
         let lower = text.lowercased()
         if result.exitCode == 127 || lower.contains("unable to find utility") || lower.contains("invalid active developer path") {

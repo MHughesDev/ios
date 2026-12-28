@@ -284,6 +284,10 @@ public enum OpenURL {
 public enum Clipboard {
     /// The most text the clipboard methods take, as UTF-8.
     public static let maxBytes = 1_048_576
+
+    static func checkSize(_ count: Int) throws {
+        guard count <= maxBytes else { throw BackendError.failed("Clipboard text exceeds 1 MiB.") }
+    }
 }
 
 // MARK: Biometrics

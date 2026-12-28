@@ -333,13 +333,23 @@ public actor DeviceManager {
     }
 
     public func pasteboard(_ id: UUID, text: String) async throws {
-        try await backend.pasteboard(udid: try usableUDID(id), text: text)
+        let udid = try usableUDID(id)
+        try Clipboard.checkSize(text.utf8.count)
+        try await backend.pasteboard(udid: udid, text: text)
     }
 
     // MARK: Extended controls (IOS-E5): the window's panels and `devicelab-emu/1` both go through these.
 
     public func pasteboardText(_ id: UUID) async throws -> String? {
-        try await backend.pasteboardText(udid: try usableUDID(id))
+        let udid = try usableUDID(id)
+        let epoch = epochs[id]
+        let text = try await backend.pasteboardText(udid: udid)
+        // An erase or restart can finish with the same UDID while pbpaste is running.
+        guard !Task.isCancelled, epochs[id] == epoch, try usableUDID(id) == udid else {
+            throw BackendError.failed("The simulator changed during the read.")
+        }
+        if let text { try Clipboard.checkSize(text.utf8.count) }
+        return text
     }
 
     public func setLocation(_ id: UUID, _ point: Coordinate) async throws {

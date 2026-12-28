@@ -138,10 +138,26 @@ public struct SystemCommandRunner: CommandRunner {
         let outBuffer = Buffer()
         let errBuffer = Buffer()
         let group = DispatchGroup()
+        let readingClipboard = arguments.count >= 4 && arguments.prefix(2).elementsEqual(["simctl", "--set"])
+            && arguments[3] == "pbpaste"
         for (pipe, buffer) in [(out, outBuffer), (err, errBuffer)] {
             group.enter()
             DispatchQueue.global().async {
-                buffer.append(pipe.fileHandleForReading.readDataToEndOfFile())
+                // Drain the entire pipe so a large pasteboard cannot block simctl. Keep one
+                // extra byte to distinguish an oversized read from an exact fit.
+                let handle = pipe.fileHandleForReading
+                if readingClipboard {
+                    var remaining = Clipboard.maxBytes + 1
+                    while true {
+                        let part = handle.readData(ofLength: 64 * 1024)
+                        if part.isEmpty { break }
+                        let kept = min(remaining, part.count)
+                        buffer.append(part.prefix(kept))
+                        remaining -= kept
+                    }
+                } else {
+                    buffer.append(handle.readDataToEndOfFile())
+                }
                 group.leave()
             }
         }
