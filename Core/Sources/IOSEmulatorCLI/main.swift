@@ -23,6 +23,14 @@ case .help:
     print(EmulatorCommand.usage)
 case .protocols:
     print(EmulatorCommand.protocolsLine)
+case .checkBundledRunner:
+    do {
+        let artifact = try RunnerArtifact.bundled()
+        printOut(artifact.manifest.version)
+    } catch {
+        printError("ios-emulator: \(error)")
+        exit(LaunchStatus.cannotStart)
+    }
 case .usageError(let message):
     printError("ios-emulator: \(message)")
     printError(EmulatorCommand.usage)
