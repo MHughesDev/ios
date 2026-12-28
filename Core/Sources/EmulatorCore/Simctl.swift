@@ -140,7 +140,10 @@ public struct Simctl: Sendable {
 
     public func launch(bundleID: String, udid: String) async throws {
         try BundleIdentifier.validate(bundleID)
-        try await run(["launch", udid, bundleID], timeout: 60, udid: udid)
+        // The first launch of a freshly installed app can still be waiting
+        // for system services after a cold boot. Give it the install budget
+        // and avoid issuing a duplicate launch.
+        try await run(["launch", udid, bundleID], timeout: 180, udid: udid)
     }
 
     public func terminate(bundleID: String, udid: String) async throws {

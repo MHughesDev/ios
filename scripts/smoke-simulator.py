@@ -135,8 +135,11 @@ def exchange(port, token, version=None):
             counter += 1
             request = {"id": counter, "method": method, "params": params or {}}
             conn.sendall(json.dumps(request).encode() + b"\n")
-            deadline = time.monotonic() + 45
+            # Create/delete can be synchronous while a private device set is cold.
+            budget = 180 if method in ("hello", "create", "delete") else 45
+            deadline = time.monotonic() + budget
             while time.monotonic() < deadline:
+                conn.settimeout(max(0.1, deadline - time.monotonic()))
                 reply = json.loads(lines.readline(2**22 + 1))
                 if "event" in reply:
                     continue
@@ -257,21 +260,30 @@ def main():
         run("swift", "build", "--package-path", "Core", "--product", "ios-emulator", timeout=300)
         binaries = Path(run("swift", "build", "--package-path", "Core", "--show-bin-path"))
         fixture(root)
+        def cleanup(device_set):
+            if not device_set.is_dir():
+                return
+            # The parent created the random root. Never issue default-set cleanup commands.
+            simctl = ["xcrun", "simctl", "--set", device_set]
+            devices = json.loads(run(*simctl, "list", "-j", "devices"))["devices"]
+            for group in devices.values():
+                for device in group:
+                    if device["state"] != "Shutdown":
+                        run(*simctl, "shutdown", device["udid"], timeout=120)
+                    run(*simctl, "delete", device["udid"])
+
+        # Exercise both independent paths on this runner even if the first
+        # assertion fails. Preserve the exception so either failure fails CI.
         try:
-            exercise(root)
-            check_cli(binaries / "ios-emulator", root / "headless", runner)
+            try:
+                exercise(root)
+            finally:
+                cleanup(root / "standalone/DeviceSet")
         finally:
-            for device_set in (root / "standalone/DeviceSet", root / "headless/DeviceSet"):
-                if not device_set.is_dir():
-                    continue
-                # The parent created the random root. Never issue default-set cleanup commands.
-                simctl = ["xcrun", "simctl", "--set", device_set]
-                devices = json.loads(run(*simctl, "list", "-j", "devices"))["devices"]
-                for group in devices.values():
-                    for device in group:
-                        if device["state"] != "Shutdown":
-                            run(*simctl, "shutdown", device["udid"], timeout=120)
-                        run(*simctl, "delete", device["udid"])
+            try:
+                check_cli(binaries / "ios-emulator", root / "headless", runner)
+            finally:
+                cleanup(root / "headless/DeviceSet")
     return 0
 
 
