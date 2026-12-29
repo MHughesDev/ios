@@ -2,11 +2,13 @@
 import importlib.util
 import json
 import os
+import subprocess
+import sys
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check-live-runner.py"
 spec = importlib.util.spec_from_file_location("check_live_runner", SCRIPT)
@@ -14,6 +16,31 @@ probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)
 
 TOKEN = "test-credential-on-loopback-only"
+
+
+class ProcessTests(unittest.TestCase):
+    def test_windows_never_signals_the_target(self):
+        with patch.object(probe, "os") as windows:
+            windows.name = "nt"
+            with self.assertRaisesRegex(RuntimeError, "POSIX"):
+                probe.require_xcode_process(123)
+            windows.kill.assert_not_called()
+
+    def test_rejects_process_groups_before_signalling(self):
+        with patch.object(probe, "os") as posix:
+            posix.name = "posix"
+            for pid in (0, -1, -123):
+                with self.subTest(pid=pid), self.assertRaisesRegex(RuntimeError, "positive"):
+                    probe.require_xcode_process(pid)
+            posix.kill.assert_not_called()
+
+    @unittest.skipUnless(os.name == "posix", "Requires POSIX process checks")
+    def test_posix_detects_live_and_exited_processes(self):
+        probe.require_xcode_process(os.getpid())
+        with subprocess.Popen([sys.executable, "-I", "-B", "-c", "pass"]) as child:
+            child.wait(timeout=10)
+        with self.assertRaises(ProcessLookupError):
+            probe.require_xcode_process(child.pid)
 
 
 class Runner(BaseHTTPRequestHandler):
@@ -48,8 +75,10 @@ class SmokeTests(unittest.TestCase):
         self.addCleanup(thread.join)
         self.addCleanup(server.shutdown)
 
-    def run_probe(self):
-        probe.check(os.getpid(), self.server.server_port, "1.0.0", TOKEN, timeout=0)
+    def run_probe(self, process_results=None):
+        with patch.object(probe, "require_xcode_process", side_effect=process_results) as alive:
+            probe.check(os.getpid(), self.server.server_port, "1.0.0", TOKEN, timeout=0)
+        self.assertEqual(alive.call_args_list, [call(os.getpid()), call(os.getpid())])
 
     def test_rejects_missing_and_wrong_bearers_then_verifies_identity_and_health(self):
         self.run_probe()
@@ -88,9 +117,14 @@ class SmokeTests(unittest.TestCase):
             self.run_probe()
 
     def test_xcode_exited(self):
-        with patch.object(probe.os, "kill", side_effect=ProcessLookupError):
-            with self.assertRaises(ProcessLookupError):
-                self.run_probe()
+        with self.assertRaises(ProcessLookupError):
+            self.run_probe(ProcessLookupError)
+        self.assertEqual(self.server.calls, [])
+
+    def test_xcode_exited_during_probe(self):
+        with self.assertRaises(ProcessLookupError):
+            self.run_probe([None, ProcessLookupError])
+        self.assertEqual(self.server.calls[-1][2]["method"], "health")
 
     def test_listener_timeout(self):
         with patch.object(probe, "request", side_effect=ConnectionRefusedError):

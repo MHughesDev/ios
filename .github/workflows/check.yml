@@ -142,6 +142,18 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m unittest discover -s runner/tests
+  runner-windows:
+    # The portable suite must finish even when the host cannot probe Xcode.
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python -I -B -X utf8 runner/scripts/test-portable.py
   package:
     # Builds the release dmg and its checksums exactly as release.yml does (package.yml), without publishing, so a pull
     # request shows a dmg is produced and the checksums verify. The files are the `release-files` artifact.
