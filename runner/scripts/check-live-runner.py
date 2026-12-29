@@ -32,12 +32,21 @@ def request(port, method, token, timeout=60, *, denied=False):
         conn.close()
 
 
+def require_xcode_process(pid):
+    if pid <= 0:
+        raise RuntimeError("Expected a positive Xcode process ID")
+    # On Windows, os.kill(pid, 0) terminates the target with exit code zero.
+    if os.name != "posix":
+        raise RuntimeError("The live simulator probe requires POSIX process checks")
+    os.kill(pid, 0)
+
+
 def check(pid, port, version, token, timeout=300):
     if len(token) < 22:
         raise RuntimeError("Missing or invalid smoke-test credential")
     deadline = time.monotonic() + timeout
     while True:
-        os.kill(pid, 0)
+        require_xcode_process(pid)
         try:
             request(port, "health", None, timeout=2, denied=True)
             break
@@ -57,7 +66,7 @@ def check(pid, port, version, token, timeout=300):
         raise RuntimeError("Runner identity, protocol or version mismatch")
     if request(port, "health", token).get("ok") is not True:
         raise RuntimeError("Runner health check failed")
-    os.kill(pid, 0)
+    require_xcode_process(pid)
 
 
 if __name__ == "__main__":
